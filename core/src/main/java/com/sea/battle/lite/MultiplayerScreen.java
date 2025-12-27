@@ -646,7 +646,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         if (backButton.isPressed) {
             backButton.isPressed = false;
             if (backButton.contains(touchPos.x, touchPos.y)) {
-                game.setScreen(new MainMenuScreen(game));
+                game.setScreenWithTransition(new MainMenuScreen(game));
             }
             return true;
         }

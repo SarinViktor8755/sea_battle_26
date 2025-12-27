@@ -252,7 +252,7 @@ public class BattleScreen implements Screen {
 
     public void returnToMenu() {
         SoundManager.playButtonClick();
-        game.setScreen(new MainMenuScreen(game));
+        game.setScreenWithTransition(new MainMenuScreen(game));
     }
 
     public boolean isTouchInOpponentField(float touchX, float touchY) {

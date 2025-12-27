@@ -40,10 +40,7 @@ public class MainGame extends Game {
 
 
     // Метод для переключения экрана (простой вариант без анимации)
-    public void setScreenWithTransition(final com.badlogic.gdx.Screen newScreen) {
-        // Просто устанавливаем новый экран
-        setScreen(newScreen);
-    }
+
 
 
     @Override
@@ -91,5 +88,22 @@ public class MainGame extends Game {
 
     public AssetManager getAssetManager() {
         return assetManager;
+    }
+
+    public void setScreenWithTransition(final com.badlogic.gdx.Screen newScreen) {
+        com.badlogic.gdx.Screen old = getScreen();
+        if (old == newScreen) return;
+
+        // Важно: именно super, чтобы было явно, что вызываем реализацию Game
+        super.setScreen(newScreen);
+
+        // Освобождаем ресурсы старого экрана
+        if (old != null) {
+            try {
+                old.dispose();
+            } catch (Throwable t) {
+                // Не падаем из-за dispose; при желании можно залогировать через Gdx.app.error(...)
+            }
+        }
     }
 }

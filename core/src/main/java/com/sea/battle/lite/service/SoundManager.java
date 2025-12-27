@@ -4,462 +4,249 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.audio.Music;
 import com.badlogic.gdx.audio.Sound;
 import com.badlogic.gdx.files.FileHandle;
-import java.util.HashSet;
-import java.util.Set;
+import com.sea.battle.lite.AssetManager;
 
-public class SoundManager {
-    // Звуковые эффекты
+import java.util.ArrayDeque;
+import java.util.Deque;
+
+public final class SoundManager {
+
+    private SoundManager() {}
+
+    private static final String TAG = "SoundManager";
+
+    // Ограничение на одновременные SFX-стримы (важно для AudioTrack/SoundPool)
+    private static final int MAX_CONCURRENT_SFX = 6;
+
+    // Минимальные задержки между одинаковыми эффектами (ms)
+    private static final long WATER_HIT_DELAY_MS = 120;
+    private static final long SHIP_HIT_DELAY_MS  = 120;
+    private static final long CLICK_DELAY_MS     = 100;
+
+    // SFX
     private static Sound waterHitSound;
     private static Sound shipHitSound;
     private static Sound shipDestroySound;
     private static Sound buttonClickSound;
 
-    // Фоновая музыка
+    // Music
     private static Music backgroundMusic;
-    private static boolean musicEnabled = true;
-    private static boolean musicPlaying = false;
-    private static boolean musicPaused = false;
 
-    // Настройки громкости
-    private static float masterVolume = 1.0f;
-    private static float soundEffectsVolume = 1.0f;
-    private static float musicVolume = 0.7f;
+    // State
+    private static boolean initialized = false;
+
     private static boolean soundEnabled = true;
+    private static boolean musicEnabled = true;
 
-    // Режим полного отключения звука (Mute)
-    private static boolean isMuted = false;
-    private static float savedMasterVolume = 1.0f;
+    private static boolean muted = false;
 
-    // Защита от слишком частого воспроизведения
-    private static long lastWaterHitTime = 0;
-    private static long lastShipHitTime = 0;
-    private static long lastButtonClickTime = 0;
-    private static final long MIN_SOUND_DELAY = 100;
+    private static float masterVolume = 1.0f;
+    private static float sfxVolume = 1.0f;
+    private static float musicVolume = 0.7f;
 
-    // Для остановки длинных звуков
-    private static Set<Long> activeSoundIds = new HashSet<>();
+    // Анти-спам по времени
+    private static long lastWaterHitMs = 0;
+    private static long lastShipHitMs = 0;
+    private static long lastClickMs = 0;
 
-    /**
-     * Инициализация звуковой системы
-     */
+    // Трекер проигрываний, чтобы можно было “срезать” хвост при превышении MAX_CONCURRENT_SFX
+    private static final Deque<PlayingSfx> playingQueue = new ArrayDeque<>(MAX_CONCURRENT_SFX + 2);
+
+    private static final class PlayingSfx {
+        final Sound sound;
+        final long id;
+        PlayingSfx(Sound sound, long id) {
+            this.sound = sound;
+            this.id = id;
+        }
+    }
+
+    /** Инициализация — безопасно вызывать многократно. */
     public static void initialize() {
-        try {
-            // Загружаем звуки
-            waterHitSound = loadSound("bulk.mp3", "bulk.ogg", "bulk.wav");
-            shipHitSound = loadSound("ship_hit.mp3", "ship_hit.ogg", "ship_hit.wav");
-            shipDestroySound = loadSound("ship_destroy.mp3", "ship_destroy.ogg", "ship_destroy.wav");
-            buttonClickSound = loadSound("button_click.mp3", "button_click.ogg", "button_click.wav");
+        if (initialized) return;
 
-            // Загружаем фоновую музыку
-            backgroundMusic = loadMusic("music_ost.mp3");
-            if (backgroundMusic != null) {
-                backgroundMusic.setLooping(true);
-                updateMusicVolume();
-                System.out.println("Background music loaded successfully");
-            } else {
-                System.out.println("Background music file not found");
-            }
+        waterHitSound = loadSound("bulk.ogg", "bulk.wav", "bulk.mp3");
+        shipHitSound = loadSound("ship_hit.ogg", "ship_hit.wav", "ship_hit.mp3");
+        shipDestroySound = loadSound("ship_destroy.ogg", "ship_destroy.wav", "ship_destroy.mp3");
+        buttonClickSound = loadSound("button_click.ogg", "button_click.wav", "button_click.mp3");
 
-            System.out.println("SoundManager initialized successfully");
-
-        } catch (Exception e) {
-            System.out.println("Error initializing SoundManager: " + e.getMessage());
-            createDummySounds();
+        if (backgroundMusic == null) {
+            System.out.println("❌ backgroundMusic is NULL! Music file not loaded.");
+        } else {
+            System.out.println("✅ backgroundMusic loaded successfully.");
         }
-    }
 
-    /**
-     * Обновление громкости музыки с учётом всех факторов
-     */
-    private static void updateMusicVolume() {
+        // ✅ ВМЕСТО ЭТОГО — получаем из AssetManager:
+        backgroundMusic = AssetManager.getInstance().getBackgroundMusic();
+
         if (backgroundMusic != null) {
-            if (isMuted) {
-                backgroundMusic.setVolume(0f);
-            } else {
-                backgroundMusic.setVolume(musicVolume * masterVolume);
-            }
+            backgroundMusic.setLooping(true);
+            applyMusicVolume();
         }
+
+        initialized = true;
     }
 
-    /**
-     * ВОСПРОИЗВЕДЕНИЕ музыки (не начинает заново, если уже играет)
-     */
-    public static void playBackgroundMusic() {
-        if (isMuted || !musicEnabled || backgroundMusic == null) return;
-
-        if (!musicPlaying) {
-            // Если музыка не играет, запускаем её
-            backgroundMusic.play();
-            musicPlaying = true;
-            musicPaused = false;
-            // System.out.println("Background music started");
-        } else if (musicPaused) {
-            // Если музыка на паузе, возобновляем
-            backgroundMusic.play();
-            musicPaused = false;
-            // System.out.println("Background music resumed");
-        } else {
-            // Если уже играет, ничего не делаем (не перезапускаем)
-        }
+    /** Для вызова из ApplicationListener.pause() */
+    public static void onPause() {
+        // СFX можно не трогать, а музыку — паузим, чтобы не держать декодер/аудио в фоне.
+        pauseBackgroundMusic();
     }
 
-    /**
-     * ПАУЗА музыки
-     */
-    public static void pauseBackgroundMusic() {
-        if (backgroundMusic != null && musicPlaying && !musicPaused) {
-            backgroundMusic.pause();
-            musicPaused = true;
-            // System.out.println("Background music paused");
-        }
-    }
-
-    /**
-     * ВОЗОБНОВЛЕНИЕ музыки (если была на паузе)
-     */
-    public static void resumeBackgroundMusic() {
-        if (backgroundMusic != null && musicEnabled && !isMuted && musicPaused) {
-            backgroundMusic.play();
-            musicPaused = false;
-            // System.out.println("Background music resumed");
-        }
-    }
-
-    /**
-     * ОСТАНОВКА музыки
-     */
-    public static void stopBackgroundMusic() {
-        if (backgroundMusic != null && musicPlaying) {
-            backgroundMusic.stop();
-            musicPlaying = false;
-            musicPaused = false;
-            // System.out.println("Background music stopped");
-        }
-    }
-
-    /**
-     * Переключение экранов: плавное продолжение музыки
-     */
-    public static void switchToScreen(boolean shouldPlayMusic) {
-        if (shouldPlayMusic) {
-            // Если на этом экране должна играть музыка
+    /** Для вызова из ApplicationListener.resume() */
+    public static void onResume() {
+        // Возобновляем только если музыка включена и не mute.
+        if (musicEnabled && !muted) {
             playBackgroundMusic();
-        } else {
-            // Если на этом экране музыка не нужна (например, во время битвы)
-            pauseBackgroundMusic();
         }
     }
 
-    /**
-     * Полностью перезапустить музыку (например, при перезапуске игры)
-     */
-    public static void restartBackgroundMusic() {
-        if (backgroundMusic != null && musicEnabled && !isMuted) {
-            backgroundMusic.stop();
+    // -------------------- Music --------------------
+
+    public static void playBackgroundMusic() {
+        if (!initialized) return;
+        if (muted || !musicEnabled || backgroundMusic == null) return;
+
+        // LibGDX Music сам держит состояние, не нужно дублировать флагами.
+        if (!backgroundMusic.isPlaying()) {
+            applyMusicVolume();
             backgroundMusic.play();
-            musicPlaying = true;
-            musicPaused = false;
-            // System.out.println("Background music restarted");
         }
-    }
 
-    /**
-     * ПРОВЕРКА: играет ли музыка сейчас
-     */
-    public static boolean isMusicPlaying() {
-        return musicPlaying && !musicPaused;
-    }
-
-    /**
-     * ПРОВЕРКА: находится ли музыка на паузе
-     */
-    public static boolean isMusicPaused() {
-        return musicPaused;
-    }
-
-    /**
-     * Полное отключение всех звуков (режим Mute)
-     */
-    public static void muteAll() {
-        if (!isMuted) {
-            // Сохраняем текущую громкость перед отключением
-            savedMasterVolume = masterVolume;
-            isMuted = true;
-
-            // Полностью останавливаем все звуки
-            stopAllSounds();
-            stopBackgroundMusic();
-
-            System.out.println("Sound muted (saved volume: " + savedMasterVolume + ")");
-        }
-    }
-
-    /**
-     * Включение звука после Mute
-     */
-    public static void unmuteAll() {
-        if (isMuted) {
-            isMuted = false;
-            // Восстанавливаем сохранённую громкость
-            setMasterVolume(savedMasterVolume);
-
-            // Если музыка была включена, возобновляем её
-            if (musicEnabled && backgroundMusic != null && !musicPlaying) {
-                playBackgroundMusic();
+        if (backgroundMusic != null) {
+            if (!backgroundMusic.isPlaying()) {
+                System.out.println("▶️ Starting background music...");
+                backgroundMusic.play();
             }
-
-            System.out.println("Sound unmuted (restored volume: " + masterVolume + ")");
-        }
-    }
-
-    /**
-     * Переключение режима Mute
-     */
-    public static void toggleMute() {
-        if (isMuted) {
-            unmuteAll();
         } else {
-            muteAll();
+            System.out.println("🔇 backgroundMusic is NULL, cannot play.");
         }
     }
 
-    /**
-     * Проверка: включен ли режим Mute
-     */
-    public static boolean isMuted() {
-        return isMuted;
+    public static void pauseBackgroundMusic() {
+        if (!initialized) return;
+        if (backgroundMusic != null && backgroundMusic.isPlaying()) {
+            backgroundMusic.pause();
+        }
     }
 
-    /**
-     * Воспроизведение звука попадания в воду
-     */
+    public static void stopBackgroundMusic() {
+        if (!initialized) return;
+        if (backgroundMusic != null) {
+            backgroundMusic.stop();
+        }
+    }
+
+    public static boolean isMusicPlaying() {
+        return backgroundMusic != null && backgroundMusic.isPlaying();
+    }
+
+    // -------------------- SFX --------------------
+
     public static void playWaterHit() {
-        if (isMuted || !soundEnabled || waterHitSound == null) return;
+        if (!initialized) return;
+        if (muted || !soundEnabled || waterHitSound == null) return;
 
-        long currentTime = System.currentTimeMillis();
-        if (currentTime - lastWaterHitTime < MIN_SOUND_DELAY) {
-            return;
-        }
+        long now = System.currentTimeMillis();
+        if (now - lastWaterHitMs < WATER_HIT_DELAY_MS) return;
+        lastWaterHitMs = now;
 
-        try {
-            long soundId = waterHitSound.play(masterVolume * soundEffectsVolume);
-            activeSoundIds.add(soundId);
-            lastWaterHitTime = currentTime;
-        } catch (Exception e) {
-            System.out.println("Error playing water hit sound: " + e.getMessage());
-        }
+        playSfxInternal(waterHitSound, masterVolume * sfxVolume);
     }
 
-    /**
-     * Воспроизведение звука попадания в корабль
-     */
     public static void playShipHit() {
-        if (isMuted || !soundEnabled || shipHitSound == null) return;
+        if (!initialized) return;
+        if (muted || !soundEnabled || shipHitSound == null) return;
 
-        long currentTime = System.currentTimeMillis();
-        if (currentTime - lastShipHitTime < MIN_SOUND_DELAY) {
-            return;
-        }
+        long now = System.currentTimeMillis();
+        if (now - lastShipHitMs < SHIP_HIT_DELAY_MS) return;
+        lastShipHitMs = now;
 
-        try {
-            long soundId = shipHitSound.play(masterVolume * soundEffectsVolume * 0.8f);
-            activeSoundIds.add(soundId);
-            lastShipHitTime = currentTime;
-        } catch (Exception e) {
-            System.out.println("Error playing ship hit sound: " + e.getMessage());
-        }
+        playSfxInternal(shipHitSound, masterVolume * sfxVolume * 0.8f);
     }
 
-    /**
-     * Воспроизведение звука уничтожения корабля
-     */
     public static void playShipDestroy() {
-        if (isMuted || !soundEnabled || shipDestroySound == null) return;
+        if (!initialized) return;
+        if (muted || !soundEnabled || shipDestroySound == null) return;
 
-        long currentTime = System.currentTimeMillis();
-        try {
-            long soundId = shipDestroySound.play(masterVolume * soundEffectsVolume);
-            activeSoundIds.add(soundId);
-        } catch (Exception e) {
-            System.out.println("Error playing ship destroy sound: " + e.getMessage());
-            playShipHit(); // Fallback
-        }
+        playSfxInternal(shipDestroySound, masterVolume * sfxVolume);
     }
 
-    /**
-     * Воспроизведение звука клика по кнопке
-     */
     public static void playButtonClick() {
-        if (isMuted || !soundEnabled || buttonClickSound == null) return;
+        if (!initialized) return;
+        if (muted || !soundEnabled || buttonClickSound == null) return;
 
-        long currentTime = System.currentTimeMillis();
-        if (currentTime - lastButtonClickTime < MIN_SOUND_DELAY) {
-            return;
+        long now = System.currentTimeMillis();
+        if (now - lastClickMs < CLICK_DELAY_MS) return;
+        lastClickMs = now;
+
+        playSfxInternal(buttonClickSound, masterVolume * sfxVolume * 0.5f);
+    }
+
+    private static void playSfxInternal(Sound sound, float volume) {
+        // “Срезаем” хвост, чтобы не плодить десятки параллельных AudioTrack/SoundPool streams
+        while (playingQueue.size() >= MAX_CONCURRENT_SFX) {
+            PlayingSfx oldest = playingQueue.pollFirst();
+            if (oldest != null) {
+                try { oldest.sound.stop(oldest.id); } catch (Throwable ignored) {}
+            }
         }
 
         try {
-            long soundId = buttonClickSound.play(masterVolume * soundEffectsVolume * 0.5f);
-            activeSoundIds.add(soundId);
-            lastButtonClickTime = currentTime;
-        } catch (Exception e) {
-            System.out.println("Error playing button click sound: " + e.getMessage());
+            long id = sound.play(clamp01(volume));
+            if (id != -1) {
+                playingQueue.addLast(new PlayingSfx(sound, id));
+            }
+        } catch (Throwable t) {
+            Gdx.app.error(TAG, "SFX play failed: " + t.getMessage(), t);
         }
     }
 
-    /**
-     * Пытается загрузить музыку
-     */
-    private static Music loadMusic(String musicFile) {
-        try {
-            FileHandle file = Gdx.files.internal(musicFile);
-            if (file.exists()) {
-                System.out.println("Loading music: " + musicFile);
-                return Gdx.audio.newMusic(file);
-            }
-        } catch (Exception e) {
-            System.out.println("Music not found: " + musicFile);
-        }
-        return null;
+    public static void stopAllSounds() {
+        if (!initialized) return;
+
+        // Останавливаем всё у каждого Sound + чистим очередь
+        try { if (waterHitSound != null) waterHitSound.stop(); } catch (Throwable ignored) {}
+        try { if (shipHitSound != null) shipHitSound.stop(); } catch (Throwable ignored) {}
+        try { if (shipDestroySound != null) shipDestroySound.stop(); } catch (Throwable ignored) {}
+        try { if (buttonClickSound != null) buttonClickSound.stop(); } catch (Throwable ignored) {}
+
+        playingQueue.clear();
     }
 
-    /**
-     * Пытается загрузить звук в разных форматах
-     */
-    private static Sound loadSound(String mp3File, String oggFile, String wavFile) {
-        // Пробуем загрузить в порядке: OGG (лучше для LibGDX), WAV, MP3
-        try {
-            FileHandle file = Gdx.files.internal(oggFile);
-            if (file.exists()) {
-                System.out.println("Loading OGG: " + oggFile);
-                return Gdx.audio.newSound(file);
-            }
-        } catch (Exception e) {
-            System.out.println("OGG not found: " + oggFile);
-        }
+    // -------------------- Mute / Volume / Settings --------------------
 
-        try {
-            FileHandle file = Gdx.files.internal(wavFile);
-            if (file.exists()) {
-                System.out.println("Loading WAV: " + wavFile);
-                return Gdx.audio.newSound(file);
-            }
-        } catch (Exception e) {
-            System.out.println("WAV not found: " + wavFile);
-        }
-
-        try {
-            FileHandle file = Gdx.files.internal(mp3File);
-            if (file.exists()) {
-                System.out.println("Loading MP3: " + mp3File);
-                return Gdx.audio.newSound(file);
-            }
-        } catch (Exception e) {
-            System.out.println("MP3 not found: " + mp3File);
-        }
-
-        System.out.println("Sound file not found: " + mp3File);
-        return null;
+    public static void muteAll() {
+        muted = true;
+        stopAllSounds();
+        stopBackgroundMusic();
+        applyMusicVolume(); // на всякий, чтобы volume стало 0
     }
 
-    /**
-     * Создание заглушек для звуков
-     */
-    private static void createDummySounds() {
-        waterHitSound = new Sound() {
-            @Override public long play() { return 0; }
-            @Override public long play(float volume) { return 0; }
-            @Override public long play(float volume, float pitch, float pan) { return 0; }
-            @Override public long loop() { return 0; }
-            @Override public long loop(float volume) { return 0; }
-            @Override public long loop(float volume, float pitch, float pan) { return 0; }
-            @Override public void stop() {}
-            @Override public void pause() {}
-            @Override public void resume() {}
-            @Override public void dispose() {}
-            @Override public void stop(long soundId) {}
-            @Override public void pause(long soundId) {}
-            @Override public void resume(long soundId) {}
-            @Override public void setLooping(long soundId, boolean looping) {}
-            @Override public void setPitch(long soundId, float pitch) {}
-            @Override public void setVolume(long soundId, float volume) {}
-            @Override public void setPan(long soundId, float pan, float volume) {}
-        };
-        shipHitSound = waterHitSound;
-        shipDestroySound = waterHitSound;
-        buttonClickSound = waterHitSound;
-
-        // Заглушка для музыки
-        backgroundMusic = new Music() {
-            @Override public void play() {}
-            @Override public void pause() {}
-            @Override public void stop() {}
-            @Override public boolean isPlaying() { return false; }
-            @Override public void setLooping(boolean isLooping) {}
-            @Override public boolean isLooping() { return false; }
-            @Override public void setVolume(float volume) {}
-            @Override public float getVolume() { return 0; }
-            @Override public void setPan(float pan, float volume) {}
-            @Override public void setPosition(float position) {}
-            @Override public float getPosition() { return 0; }
-            @Override public void dispose() {}
-            @Override public void setOnCompletionListener(OnCompletionListener listener) {}
-        };
+    public static void unmuteAll() {
+        muted = false;
+        applyMusicVolume();
+        if (musicEnabled) playBackgroundMusic();
     }
 
-    // Геттеры и сеттеры для настроек громкости
+    public static boolean isMuted() {
+        return muted;
+    }
+
     public static void setSoundEnabled(boolean enabled) {
         soundEnabled = enabled;
-        if (!enabled) {
-            stopAllSounds();
-        }
+        if (!enabled) stopAllSounds();
     }
 
     public static boolean isSoundEnabled() {
         return soundEnabled;
     }
 
-    public static void setMasterVolume(float volume) {
-        if (isMuted && volume > 0) {
-            // Если меняем громкость при Mute, автоматически выходим из Mute
-            unmuteAll();
-        }
-        masterVolume = Math.max(0.0f, Math.min(1.0f, volume));
-        updateMusicVolume();
-    }
-
-    public static float getMasterVolume() {
-        return isMuted ? 0f : masterVolume;
-    }
-
-    /**
-     * Получить фактическое значение громкости (без учёта Mute)
-     */
-    public static float getActualMasterVolume() {
-        return masterVolume;
-    }
-
-    public static void setSoundEffectsVolume(float volume) {
-        soundEffectsVolume = Math.max(0.0f, Math.min(1.0f, volume));
-    }
-
-    public static float getSoundEffectsVolume() {
-        return soundEffectsVolume;
-    }
-
-    public static void setMusicVolume(float volume) {
-        musicVolume = Math.max(0.0f, Math.min(1.0f, volume));
-        updateMusicVolume();
-    }
-
-    public static float getMusicVolume() {
-        return musicVolume;
-    }
-
     public static void setMusicEnabled(boolean enabled) {
         musicEnabled = enabled;
         if (!enabled) {
             stopBackgroundMusic();
-        } else if (!musicPlaying && !isMuted) {
+        } else if (!muted) {
             playBackgroundMusic();
         }
     }
@@ -468,68 +255,117 @@ public class SoundManager {
         return musicEnabled;
     }
 
-    public static void stopAllSounds() {
-        if (waterHitSound != null) waterHitSound.stop();
-        if (shipHitSound != null) shipHitSound.stop();
-        if (shipDestroySound != null) shipDestroySound.stop();
-        if (buttonClickSound != null) buttonClickSound.stop();
-        activeSoundIds.clear();
+    public static void setMasterVolume(float volume) {
+        masterVolume = clamp01(volume);
+        applyMusicVolume();
     }
 
-    public static void stopSound(long soundId) {
-        if (waterHitSound != null) waterHitSound.stop(soundId);
-        if (shipHitSound != null) shipHitSound.stop(soundId);
-        activeSoundIds.remove(soundId);
+    public static float getMasterVolume() {
+        return muted ? 0f : masterVolume;
     }
 
-    public static void cleanup() {
-        if (activeSoundIds.size() > 100) {
-            activeSoundIds.clear();
+    public static void setSoundEffectsVolume(float volume) {
+        sfxVolume = clamp01(volume);
+    }
+
+    public static float getSoundEffectsVolume() {
+        return sfxVolume;
+    }
+
+    public static void setMusicVolume(float volume) {
+        musicVolume = clamp01(volume);
+        applyMusicVolume();
+    }
+
+    public static float getMusicVolume() {
+        return musicVolume;
+    }
+
+    private static void applyMusicVolume() {
+        if (backgroundMusic == null) return;
+        if (muted) {
+            backgroundMusic.setVolume(0f);
+        } else {
+            backgroundMusic.setVolume(clamp01(masterVolume * musicVolume));
         }
+    }
+
+    // -------------------- Loading / Dispose --------------------
+
+    private static Sound loadSound(String oggFile, String wavFile, String mp3File) {
+        Sound s = tryLoadSound(oggFile);
+        if (s != null) return s;
+
+        s = tryLoadSound(wavFile);
+        if (s != null) return s;
+
+        return tryLoadSound(mp3File);
+    }
+
+    private static Sound tryLoadSound(String fileName) {
+        try {
+            FileHandle fh = Gdx.files.internal(fileName);
+            if (fh.exists()) {
+                Gdx.app.log(TAG, "Loading SFX: " + fileName);
+                return Gdx.audio.newSound(fh);
+            }
+        } catch (Throwable t) {
+            Gdx.app.error(TAG, "Failed to load SFX " + fileName + ": " + t.getMessage(), t);
+        }
+        return null;
+    }
+
+    private static Music loadMusic(String fileName) {
+        try {
+            FileHandle fh = Gdx.files.internal(fileName);
+            if (fh.exists()) {
+                Gdx.app.log(TAG, "Loading Music: " + fileName);
+                return Gdx.audio.newMusic(fh);
+            }
+        } catch (Throwable t) {
+            Gdx.app.error(TAG, "Failed to load Music " + fileName + ": " + t.getMessage(), t);
+        }
+        return null;
     }
 
     public static void dispose() {
+        // Делает dispose безопасным для повторного вызова
         stopAllSounds();
         stopBackgroundMusic();
 
-        if (waterHitSound != null) {
-            waterHitSound.dispose();
-            waterHitSound = null;
-        }
-        if (shipHitSound != null && shipHitSound != waterHitSound) {
-            shipHitSound.dispose();
-            shipHitSound = null;
-        }
-        if (shipDestroySound != null) {
-            shipDestroySound.dispose();
-            shipDestroySound = null;
-        }
-        if (buttonClickSound != null) {
-            buttonClickSound.dispose();
-            buttonClickSound = null;
-        }
-        if (backgroundMusic != null) {
-            backgroundMusic.dispose();
-            backgroundMusic = null;
-        }
+        try { if (waterHitSound != null) waterHitSound.dispose(); } catch (Throwable ignored) {}
+        try { if (shipHitSound != null) shipHitSound.dispose(); } catch (Throwable ignored) {}
+        try { if (shipDestroySound != null) shipDestroySound.dispose(); } catch (Throwable ignored) {}
+        try { if (buttonClickSound != null) buttonClickSound.dispose(); } catch (Throwable ignored) {}
+        try { if (backgroundMusic != null) backgroundMusic.dispose(); } catch (Throwable ignored) {}
 
-        activeSoundIds.clear();
-        System.out.println("SoundManager disposed");
+        waterHitSound = null;
+        shipHitSound = null;
+        shipDestroySound = null;
+        buttonClickSound = null;
+        backgroundMusic = null;
+
+        playingQueue.clear();
+
+        initialized = false;
+        Gdx.app.log(TAG, "Disposed");
     }
 
-    public static void checkSoundFiles() {
-        System.out.println("Checking sound files...");
-        String[] soundFiles = {"bulk.mp3", "bulk.ogg", "bulk.wav",
-            "ship_hit.mp3", "ship_hit.ogg", "ship_hit.wav",
-            "ship_destroy.mp3", "ship_destroy.ogg", "ship_destroy.wav",
-            "button_click.mp3", "button_click.ogg", "button_click.wav",
-            "music_ost.mp3"};
+    private static float clamp01(float v) {
+        if (v < 0f) return 0f;
+        if (v > 1f) return 1f;
+        return v;
+    }
 
-        for (String fileName : soundFiles) {
-            FileHandle file = Gdx.files.internal(fileName);
-            if (file.exists()) {
-                System.out.println("✓ Found: " + fileName + " (" + file.length() + " bytes)");
-            }
+    public static void toggleMute() {
+        if (isMuted()) {
+            unmuteAll();
+        } else {
+            muteAll();
         }
+    }
+    public static boolean toggleMuteAndGetState() {
+        toggleMute();
+        return isMuted();
     }
 }

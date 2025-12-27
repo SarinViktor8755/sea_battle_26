@@ -309,11 +309,11 @@ public class PlacementManager {
 
         // Переходим к битве
         // Здесь можно передать нашу расстановку в BattleScreen
-        game.setScreen(new com.sea.battle.lite.battleScreen.BattleScreen(game));
+        game.setScreenWithTransition(new com.sea.battle.lite.battleScreen.BattleScreen(game));
     }
 
     public void goBackToMenu() {
-        game.setScreen(new com.sea.battle.lite.MainMenuScreen(game));
+        game.setScreenWithTransition(new com.sea.battle.lite.MainMenuScreen(game));
     }
 
     public void update(float delta) {

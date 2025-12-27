@@ -962,13 +962,13 @@ public class ShipPlacementScreen implements Screen {
 
         // Переходим на экран битвы
         // BattleScreen теперь сам возьмет расстановку из lastPlacement
-        game.setScreen(new BattleScreen(game));
+        game.setScreenWithTransition(new BattleScreen(game));
     }
 
     private void goBackToMenu() {
         // Сохраняем текущую расстановку перед возвратом в меню
         saveCurrentPlacement();
-        game.setScreen(new MainMenuScreen(game));
+        game.setScreenWithTransition(new BattleScreen(game));
     }
 
     @Override

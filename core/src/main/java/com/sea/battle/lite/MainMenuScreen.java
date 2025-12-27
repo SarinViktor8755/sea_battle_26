@@ -482,8 +482,13 @@ public class MainMenuScreen implements Screen, InputProcessor {
     @Override
     public void dispose() {
         shapeRenderer.dispose();
+        if (shapeRenderer != null) {
+            shapeRenderer.dispose();
+            shapeRenderer = null;
+        }
         if (flagShader != null) {
             flagShader.dispose();
+            flagShader = null;
         }
     }
 
@@ -622,4 +627,6 @@ public class MainMenuScreen implements Screen, InputProcessor {
         }
         return false;
     }
+
+
 }
