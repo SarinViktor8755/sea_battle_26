@@ -71,7 +71,7 @@ public class AssetManager {
         loadSoundInPriority("button_click", "button_click");
 
         // 🎵 Музыка — раскомментировано!
-        loadMusic("music_ost.mp3");
+        loadMusic("music_ost.mp3"); // ← должно быть раскомментировано!
 
         // Шрифты
         createSimpleFonts();

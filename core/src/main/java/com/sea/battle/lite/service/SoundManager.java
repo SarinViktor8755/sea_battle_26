@@ -70,12 +70,6 @@ public final class SoundManager {
         shipDestroySound = loadSound("ship_destroy.ogg", "ship_destroy.wav", "ship_destroy.mp3");
         buttonClickSound = loadSound("button_click.ogg", "button_click.wav", "button_click.mp3");
 
-        if (backgroundMusic == null) {
-            System.out.println("❌ backgroundMusic is NULL! Music file not loaded.");
-        } else {
-            System.out.println("✅ backgroundMusic loaded successfully.");
-        }
-
         // ✅ ВМЕСТО ЭТОГО — получаем из AssetManager:
         backgroundMusic = AssetManager.getInstance().getBackgroundMusic();
 
