@@ -121,7 +121,7 @@ public class BattleScreen implements Screen {
     private final Vector2 tmp = new Vector2();
     private boolean layoutDirty = true;
 
-    private static final Color UI_BLUE = new Color(0.35f, 0.65f, 1.0f, 1f); // blue for score + ships
+    private static final Color UI_BLUE = new Color(1f, 1f, 1f, 1f); // Белый цвет
 
     private static final boolean DEBUG_UI = false; // set true to see table bounds
 
