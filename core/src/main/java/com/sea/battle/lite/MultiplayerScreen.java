@@ -10,11 +10,24 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.Base64Coder;
 import com.sea.battle.lite.service.AshParticleSystem;
 import com.sea.battle.lite.service.SoundManager;
 import com.sea.battle.lite.service.SimpleButton;
 import com.sea.battle.lite.service.PreferencesManager;
-import com.sea.battle.lite.service.NetworkManager;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.PrintWriter;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class MultiplayerScreen implements Screen, InputProcessor {
     private final MainGame game;
@@ -27,43 +40,67 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     private SimpleButton backButton;
     private SimpleButton networkIndicator;
     private SimpleButton findGameButton;
-    private SimpleButton attackButton;
+    private SimpleButton attackButton; // Новая кнопка атаки
 
     // Иконки
     private Texture connectedIcon;
     private Texture connectingIcon;
     private Texture disconnectedIcon;
 
+    // Статус подключения
+    public enum ConnectionState {
+        DISCONNECTED,
+        CONNECTING,
+        CONNECTED,
+        ERROR,
+        RECONNECTING
+    }
+
+    // Статические поля для управления подключением
+    private static volatile ConnectionState staticConnectionState = ConnectionState.DISCONNECTED;
+    private static volatile String staticStatusMessage = "";
+    private static volatile String staticServerResponse = "";
+
+    // Сетевое подключение
+    private static Socket socket;
+    private static PrintWriter out;
+    private static BufferedReader in;
+    private static final ExecutorService connectionExecutor = Executors.newSingleThreadExecutor();
+    private static final ExecutorService monitorExecutor = Executors.newSingleThreadExecutor();
+    private static Future<?> connectionTask;
+    private static Future<?> monitorTask;
+    private static final AtomicBoolean isConnecting = new AtomicBoolean(false);
+    private static final AtomicBoolean isMonitoring = new AtomicBoolean(false);
+    private static final Object connectionLock = new Object();
+    private static final AtomicInteger connectionId = new AtomicInteger(0);
+
     // Локальные копии для рендеринга
     private ConnectionState connectionState = ConnectionState.DISCONNECTED;
     private String statusMessage = "";
     private String serverResponse = "";
 
-    // Координаты для атаки
+    // Данные игрока
+    private String playerName;
+    private String playerToken;
+
+    // Координаты для атаки (можно менять)
     private int attackX = 1;
     private int attackY = 10;
 
-    // Таймер анимации
+    // Конфигурация сервера
+    private static final String SERVER_HOST = "127.0.0.1";
+    private static final int SERVER_PORT = 442;
+
+    // Таймеры и таймауты
     private float connectionTimer = 0;
     private static final float CONNECTION_ANIMATION_SPEED = 2f;
-
-    // Callback для сетевых операций
-    private final NetworkManager.NetworkCallback networkCallback = new NetworkManager.NetworkCallback() {
-        @Override
-        public void onSuccess(String response) {
-            System.out.println("Network operation successful: " + response);
-        }
-
-        @Override
-        public void onError(String error) {
-            System.err.println("Network operation failed: " + error);
-        }
-
-        @Override
-        public void onStatusUpdate(String status) {
-            System.out.println("Status update: " + status);
-        }
-    };
+    private static final int CONNECTION_TIMEOUT = 2000;
+    private static final int SOCKET_TIMEOUT = 3000;
+    private static final int HEARTBEAT_INTERVAL = 5000;
+    private static final int HEARTBEAT_TIMEOUT = 10000;
+    private static long lastHeartbeatTime = 0;
+    private static long lastActivityTime = 0;
+    private static long lastReconnectTime = 0;
 
     public MultiplayerScreen(MainGame game) {
         this.game = game;
@@ -80,9 +117,9 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         this.disconnectedIcon = assets.getTexture(AssetManager.MUTE);
         this.connectingIcon = assets.getTexture(AssetManager.WATER);
 
-        // Инициализируем NetworkManager
-        String playerName = PreferencesManager.getPlayerName();
-        NetworkManager.initialize(playerName);
+        // Данные игрока
+        this.playerName = PreferencesManager.getPlayerName();
+        this.playerToken = generatePlayerToken();
 
         // Создаем кнопки
         createButtons();
@@ -131,10 +168,19 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         );
     }
 
+    private String generatePlayerToken() {
+        String savedToken = Gdx.app.getPreferences("sea_battle_prefs").getString("player_token", "");
+        if (savedToken.isEmpty()) {
+            savedToken = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+            Gdx.app.getPreferences("sea_battle_prefs").putString("player_token", savedToken).flush();
+        }
+        return savedToken;
+    }
+
     private void syncState() {
-        connectionState = getStaticConnectionState();
-        statusMessage = getStaticStatusMessage();
-        serverResponse = getStaticServerResponse();
+        connectionState = staticConnectionState;
+        statusMessage = staticStatusMessage;
+        serverResponse = staticServerResponse;
     }
 
     @Override
@@ -143,27 +189,535 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         SoundManager.playBackgroundMusic();
 
         // Запускаем подключение если не подключены
-        if (getStaticConnectionState() == ConnectionState.DISCONNECTED ||
-            getStaticConnectionState() == ConnectionState.ERROR) {
-            NetworkManager.connect(networkCallback);
+        if (staticConnectionState == ConnectionState.DISCONNECTED ||
+            staticConnectionState == ConnectionState.ERROR) {
+            startConnection();
         }
     }
 
-    // Обновленные сетевые методы
-    private void findGame() {
-        NetworkManager.findGame(10, networkCallback);
+    private void startConnection() {
+        synchronized (connectionLock) {
+            if (isConnecting.get()) {
+                System.out.println("Already connecting, skipping...");
+                return;
+            }
+
+            System.out.println("=== Starting connection attempt ===");
+            isConnecting.set(true);
+            updateStaticState(ConnectionState.CONNECTING, "Connecting to server...");
+
+            // Отменяем предыдущие задачи
+            cancelConnectionTask();
+
+            // Создаем новую задачу подключения
+            connectionTask = connectionExecutor.submit(this::performConnection);
+        }
     }
 
-    private void sendAttack() {
-        NetworkManager.sendAttack(attackX, attackY, networkCallback);
+    private void performConnection() {
+        int currentConnectionId = connectionId.incrementAndGet();
+        System.out.println("Connection attempt #" + currentConnectionId);
+
+        try {
+            // 1. Проверяем доступность сервера (быстрая проверка)
+            if (!isServerAvailable()) {
+                throw new IOException("Server is not available");
+            }
+
+            // 2. Создаем и настраиваем сокет
+            socket = new Socket();
+            socket.setSoTimeout(SOCKET_TIMEOUT);
+
+            // 3. Подключаемся с таймаутом
+            InetSocketAddress address = new InetSocketAddress(SERVER_HOST, SERVER_PORT);
+            socket.connect(address, CONNECTION_TIMEOUT);
+
+            System.out.println("Socket connected, setting up streams...");
+
+            // 4. Настраиваем потоки
+            out = new PrintWriter(socket.getOutputStream(), true);
+            in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
+
+            // 5. Отправляем информацию об игроке
+            sendPlayerInfo();
+
+            // 6. Читаем ответ с таймаутом
+            String response = readWithTimeout(5000);
+
+            if (response != null) {
+                System.out.println("Server response: " + response);
+                Gdx.app.postRunnable(() -> {
+                    staticServerResponse = response;
+                    updateStaticState(ConnectionState.CONNECTED, "Connected!");
+                    lastActivityTime = System.currentTimeMillis();
+
+                    // Запускаем мониторинг
+                    startConnectionMonitor(currentConnectionId);
+                });
+            } else {
+                throw new IOException("No response from server (timeout)");
+            }
+
+        } catch (IOException e) {
+            System.err.println("Connection failed: " + e.getMessage());
+            Gdx.app.postRunnable(() -> {
+                updateStaticState(ConnectionState.ERROR, "Connection failed");
+                scheduleReconnection();
+            });
+        } catch (Exception e) {
+            System.err.println("Unexpected error: " + e.getMessage());
+            Gdx.app.postRunnable(() -> {
+                updateStaticState(ConnectionState.ERROR, "Unexpected error");
+                scheduleReconnection();
+            });
+        } finally {
+            isConnecting.set(false);
+            System.out.println("Connection attempt #" + currentConnectionId + " finished");
+        }
     }
 
-    private void reconnect() {
-        NetworkManager.reconnect(networkCallback);
+    private boolean isServerAvailable() {
+        Socket testSocket = null;
+        try {
+            testSocket = new Socket();
+            InetSocketAddress address = new InetSocketAddress(SERVER_HOST, SERVER_PORT);
+            testSocket.connect(address, 1000);
+            return true;
+        } catch (IOException e) {
+            System.out.println("Server check failed: " + e.getMessage());
+            return false;
+        } finally {
+            if (testSocket != null) {
+                try {
+                    testSocket.close();
+                } catch (IOException e) {
+                    // Игнорируем
+                }
+            }
+        }
+    }
+
+    private String readWithTimeout(int timeoutMs) throws IOException {
+        long startTime = System.currentTimeMillis();
+
+        while (System.currentTimeMillis() - startTime < timeoutMs) {
+            if (in != null && in.ready()) {
+                return in.readLine();
+            }
+
+            // Проверяем, не закрыт ли сокет
+            if (socket == null || socket.isClosed() || !socket.isConnected()) {
+                throw new IOException("Socket closed while reading");
+            }
+
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Read interrupted");
+            }
+        }
+
+        return null;
+    }
+
+    private void sendPlayerInfo() throws IOException {
+        if (out != null && socket != null && socket.isConnected() && !socket.isClosed()) {
+            String encodedName = Base64Coder.encodeString(playerName);
+            String encodedToken = Base64Coder.encodeString(playerToken);
+
+            String message = String.format("NAME:%s|TOKEN:%s|VERSION:1.0",
+                encodedName, encodedToken);
+
+            System.out.println("Sending: " + message);
+            out.println(message);
+
+            // Проверяем, не было ли ошибки при отправке
+            if (out.checkError()) {
+                throw new IOException("Failed to send data");
+            }
+        } else {
+            throw new IOException("Cannot send - connection not ready");
+        }
+    }
+
+    private void startConnectionMonitor(int expectedConnectionId) {
+        synchronized (connectionLock) {
+            if (isMonitoring.get()) {
+                System.out.println("Monitor already running, stopping...");
+                cancelMonitorTask();
+            }
+
+            isMonitoring.set(true);
+            monitorTask = monitorExecutor.submit(() -> {
+                monitorConnection(expectedConnectionId);
+            });
+
+            System.out.println("Monitor started for connection #" + expectedConnectionId);
+        }
+    }
+
+    private void monitorConnection(int expectedConnectionId) {
+        System.out.println("=== Starting monitor for connection #" + expectedConnectionId + " ===");
+
+        try {
+            while (isMonitoring.get() &&
+                expectedConnectionId == connectionId.get() &&
+                staticConnectionState == ConnectionState.CONNECTED) {
+
+                // 1. Проверяем базовую доступность соединения
+                if (!isConnectionAlive()) {
+                    System.out.println("Connection #" + expectedConnectionId + " is dead");
+                    handleConnectionLost();
+                    break;
+                }
+
+                // 2. Проверяем heartbeat таймаут
+                long timeSinceActivity = System.currentTimeMillis() - lastActivityTime;
+                if (timeSinceActivity > HEARTBEAT_TIMEOUT) {
+                    System.out.println("Heartbeat timeout: " + timeSinceActivity + "ms");
+                    handleConnectionLost();
+                    break;
+                }
+
+                // 3. Отправляем heartbeat если нужно
+                sendHeartbeatIfNeeded();
+
+                // 4. Пытаемся прочитать данные
+                readAvailableData();
+
+                // 5. Короткая пауза
+                Thread.sleep(1000);
+            }
+        } catch (InterruptedException e) {
+            System.out.println("Monitor interrupted");
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            System.err.println("Monitor error: " + e.getMessage());
+            handleConnectionLost();
+        } finally {
+            isMonitoring.set(false);
+            System.out.println("=== Monitor for connection #" + expectedConnectionId + " stopped ===");
+        }
+    }
+
+    private boolean isConnectionAlive() {
+        if (socket == null || socket.isClosed() || !socket.isConnected()) {
+            return false;
+        }
+
+        // Быстрая проверка через socket.isConnected()
+        if (!socket.isConnected()) {
+            return false;
+        }
+
+        // Дополнительная проверка через socket.getInputStream().available()
+        try {
+            socket.getInputStream().available();
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private void sendHeartbeatIfNeeded() {
+        long currentTime = System.currentTimeMillis();
+        if (currentTime - lastHeartbeatTime > HEARTBEAT_INTERVAL) {
+            if (out != null && !out.checkError()) {
+                try {
+                    out.println("ping");
+                    out.flush();
+                    lastHeartbeatTime = currentTime;
+
+                    if (out.checkError()) {
+                        System.out.println("Heartbeat send failed");
+                        handleConnectionLost();
+                    } else {
+                        System.out.println("Heartbeat sent");
+                    }
+                } catch (Exception e) {
+                    System.err.println("Failed to send heartbeat: " + e.getMessage());
+                    handleConnectionLost();
+                }
+            }
+        }
+    }
+
+    private void readAvailableData() {
+        try {
+            if (in != null && in.ready()) {
+                String response = in.readLine();
+                if (response != null) {
+                    lastActivityTime = System.currentTimeMillis();
+
+                    if (response.equals("pong")) {
+                        System.out.println("Heartbeat received");
+                    } else {
+                        final String finalResponse = response;
+                        Gdx.app.postRunnable(() -> {
+                            staticServerResponse = finalResponse;
+                            System.out.println("Server: " + finalResponse);
+                        });
+                    }
+                }
+            }
+        } catch (IOException e) {
+            System.err.println("Read error: " + e.getMessage());
+            handleConnectionLost();
+        }
+    }
+
+    private void handleConnectionLost() {
+        System.out.println("=== Connection lost detected ===");
+
+        Gdx.app.postRunnable(() -> {
+            if (staticConnectionState == ConnectionState.CONNECTED) {
+                updateStaticState(ConnectionState.ERROR, "Connection lost");
+                scheduleReconnection();
+            }
+        });
+    }
+
+    private void scheduleReconnection() {
+        long currentTime = System.currentTimeMillis();
+        if (currentTime - lastReconnectTime < 3000) {
+            // Слишком быстро после предыдущей попытки
+            System.out.println("Too soon for reconnection, waiting...");
+            return;
+        }
+
+        lastReconnectTime = currentTime;
+
+        System.out.println("Scheduling reconnection in 3 seconds...");
+        updateStaticState(ConnectionState.RECONNECTING, "Reconnecting in 3s...");
+
+        // Асинхронная задача для реконнекта
+        connectionExecutor.submit(() -> {
+            try {
+                Thread.sleep(3000);
+
+                Gdx.app.postRunnable(() -> {
+                    if (staticConnectionState == ConnectionState.RECONNECTING ||
+                        staticConnectionState == ConnectionState.ERROR) {
+                        startConnection();
+                    }
+                });
+
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+    }
+
+    private void cancelConnectionTask() {
+        if (connectionTask != null && !connectionTask.isDone()) {
+            connectionTask.cancel(true);
+            System.out.println("Connection task cancelled");
+        }
+    }
+
+    private void cancelMonitorTask() {
+        if (monitorTask != null && !monitorTask.isDone()) {
+            monitorTask.cancel(true);
+            System.out.println("Monitor task cancelled");
+        }
+        isMonitoring.set(false);
+    }
+
+    private void closeConnection() {
+        System.out.println("Closing connection...");
+
+        try {
+            if (out != null) {
+                out.close();
+                out = null;
+            }
+            if (in != null) {
+                in.close();
+                in = null;
+            }
+            if (socket != null) {
+                socket.close();
+                socket = null;
+            }
+        } catch (IOException e) {
+            System.err.println("Error closing connection: " + e.getMessage());
+        }
     }
 
     private void disconnect() {
-        NetworkManager.disconnect();
+        synchronized (connectionLock) {
+            System.out.println("=== Manual disconnect ===");
+
+            updateStaticState(ConnectionState.DISCONNECTED, "Disconnected");
+            staticServerResponse = "";
+
+            cancelConnectionTask();
+            cancelMonitorTask();
+            closeConnection();
+
+            isConnecting.set(false);
+        }
+    }
+
+    private void reconnect() {
+        synchronized (connectionLock) {
+            if (isConnecting.get()) {
+                System.out.println("Already connecting, skipping manual reconnect");
+                return;
+            }
+
+            System.out.println("=== Manual reconnection requested ===");
+            disconnect();
+            startConnection();
+        }
+    }
+
+    private void findGame() {
+        if (connectionState != ConnectionState.CONNECTED) {
+            System.out.println("Cannot find game - not connected to server");
+
+            // Обновляем статус
+            Gdx.app.postRunnable(() -> {
+                staticStatusMessage = "Connect to server first!";
+                staticServerResponse = "Please establish connection first";
+            });
+            return;
+        }
+
+        System.out.println("=== Searching for game ===");
+        Gdx.app.postRunnable(() -> {
+            staticStatusMessage = "Searching for opponents...";
+            staticServerResponse = "Looking for available players";
+        });
+
+        // В реальном приложении здесь будет отправка запроса на поиск игры
+        connectionExecutor.submit(() -> {
+            try {
+                // Отправляем запрос на поиск игры
+                if (out != null && !out.checkError()) {
+                    out.println("FIND_GAME");
+                    out.flush();
+
+                    if (out.checkError()) {
+                        throw new IOException("Failed to send FIND_GAME request");
+                    }
+
+                    System.out.println("FIND_GAME request sent");
+
+                    // Читаем ответ (таймаут 10 секунд)
+                    String response = readWithTimeout(10000);
+
+                    Gdx.app.postRunnable(() -> {
+                        if (response != null) {
+                            staticServerResponse = "Game search: " + response;
+                            System.out.println("Server response to FIND_GAME: " + response);
+
+                            // Здесь можно обработать ответ сервера
+                            if (response.startsWith("MATCH_FOUND")) {
+                                staticStatusMessage = "Game found! Starting...";
+                            } else if (response.startsWith("WAITING")) {
+                                staticStatusMessage = "Waiting for opponent...";
+                            }
+                        } else {
+                            staticServerResponse = "No response to FIND_GAME request";
+                            staticStatusMessage = "Search timed out";
+                        }
+                    });
+                }
+            } catch (Exception e) {
+                System.err.println("Error finding game: " + e.getMessage());
+                Gdx.app.postRunnable(() -> {
+                    staticStatusMessage = "Search failed";
+                    staticServerResponse = "Error: " + e.getMessage();
+                });
+            }
+        });
+    }
+
+    private void sendAttack() {
+        if (connectionState != ConnectionState.CONNECTED) {
+            System.out.println("Cannot send attack - not connected to server");
+
+            Gdx.app.postRunnable(() -> {
+                staticStatusMessage = "Connect to server first!";
+                staticServerResponse = "Please establish connection first";
+            });
+            return;
+        }
+
+        System.out.println("=== Sending attack ===");
+        Gdx.app.postRunnable(() -> {
+            staticStatusMessage = "Sending attack...";
+            staticServerResponse = "Attack coordinates: X:" + attackX + " Y:" + attackY;
+        });
+
+        connectionExecutor.submit(() -> {
+            try {
+                // Формируем команду атаки
+                String attackCommand = String.format("ATTACK:X:%d:Y:%d", attackX, attackY);
+
+                System.out.println("Sending attack command: " + attackCommand);
+
+                // Отправляем команду атаки
+                if (out != null && !out.checkError()) {
+                    out.println(attackCommand);
+                    out.flush();
+
+                    if (out.checkError()) {
+                        throw new IOException("Failed to send ATTACK command");
+                    }
+
+                    System.out.println("✅ ATTACK command sent successfully");
+
+                    // Читаем ответ сервера на атаку
+                    String response = readWithTimeout(5000);
+
+//                    Gdx.app.postRunnable(() -> {
+//                        if (response != null) {
+//                            staticServerResponse = "Attack result: " + response;
+//                            System.out.println("Server response to ATTACK: " + response);
+//
+//                            // Обрабатываем результат атаки
+//                            if (response.startsWith("HIT")) {
+//                                staticStatusMessage = "🎯 Hit!";
+//                                SoundManager.playExplosion(); // Звук попадания
+//                            } else if (response.startsWith("MISS")) {
+//                                staticStatusMessage = "💦 Miss";
+//                                SoundManager.playSplash(); // Звук промаха
+//                            } else if (response.startsWith("INVALID")) {
+//                                staticStatusMessage = "❌ Invalid coordinates";
+//                            } else if (response.startsWith("WIN")) {
+//                                staticStatusMessage = "🏆 You win!";
+//                                SoundManager.playVictory(); // Звук победы
+//                            } else if (response.startsWith("LOSE")) {
+//                                staticStatusMessage = "💀 You lose";
+//                                SoundManager.playDefeat(); // Звук поражения
+//                            }
+//                        } else {
+//                            staticServerResponse = "No response to ATTACK command";
+//                            staticStatusMessage = "Attack timed out";
+//                            System.out.println("⏰ Timeout waiting for attack response");
+//                        }
+//                    });
+                }
+            } catch (Exception e) {
+                System.err.println("Error sending attack: " + e.getMessage());
+                e.printStackTrace();
+
+                Gdx.app.postRunnable(() -> {
+                    staticStatusMessage = "Attack failed";
+                    staticServerResponse = "Error: " + e.getMessage();
+                });
+            }
+        });
+    }
+
+    // Статический метод для обновления состояния
+    private static void updateStaticState(ConnectionState state, String message) {
+        staticConnectionState = state;
+        staticStatusMessage = message;
+        System.out.println("State: " + state + " - " + message);
     }
 
     @Override
@@ -200,7 +754,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         // Имя игрока
         font.setColor(Color.YELLOW);
         font.getData().setScale(1.2f);
-        font.draw(batch, "Player: " + PreferencesManager.getPlayerName(),
+        font.draw(batch, "Player: " + playerName,
             MainGame.VIRTUAL_WIDTH / 2 - 100,
             MainGame.VIRTUAL_HEIGHT - 150);
         font.getData().setScale(1.0f);
@@ -208,7 +762,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         // Статус подключения
         drawConnectionStatus(batch);
 
-        // Техническая информация
+        // Техническая информация (только для отладки)
         drawDebugInfo(batch);
 
         // Координаты атаки
@@ -247,7 +801,14 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             case CONNECTED:
                 statusColor = Color.GREEN;
                 statusText = "Connected ✓";
-                detailText = "Ready to play";
+
+                // Показываем время с последней активности
+                long inactiveTime = System.currentTimeMillis() - lastActivityTime;
+                if (inactiveTime > 5000) {
+                    detailText = "Idle for " + (inactiveTime / 1000) + "s";
+                } else {
+                    detailText = "Active";
+                }
                 break;
             case ERROR:
                 statusColor = Color.RED;
@@ -304,8 +865,20 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         font.setColor(Color.LIGHT_GRAY);
         font.getData().setScale(0.6f);
 
-        String debugInfo = "Network Manager Active";
+        // Информация о подключении
+        String debugInfo = String.format("Connecting: %s | Monitoring: %s | ID: %d",
+            isConnecting.get() ? "YES" : "NO",
+            isMonitoring.get() ? "YES" : "NO",
+            connectionId.get());
+
         font.draw(batch, debugInfo, 20, 40);
+
+        // Время последней активности
+        long inactiveTime = System.currentTimeMillis() - lastActivityTime;
+        String timeInfo = String.format("Last activity: %ds ago",
+            inactiveTime / 1000);
+
+        font.draw(batch, timeInfo, 20, 25);
 
         font.getData().setScale(1.0f);
     }
@@ -328,6 +901,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             new Color(0.1f, 0.3f, 0.1f, 0.95f) :
             new Color(0.2f, 0.5f, 0.2f, 0.95f);
 
+        // Изменяем цвет если не подключены
         if (connectionState != ConnectionState.CONNECTED) {
             findGameColor = findGameButton.isPressed ?
                 new Color(0.3f, 0.3f, 0.3f, 0.95f) :
@@ -343,6 +917,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         Color findGameBorderColor = findGameButton.isPressed ?
             Color.LIME : Color.GREEN;
 
+        // Изменяем цвет обводки если не подключены
         if (connectionState != ConnectionState.CONNECTED) {
             findGameBorderColor = findGameButton.isPressed ?
                 Color.GRAY : Color.DARK_GRAY;
@@ -359,6 +934,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             new Color(0.3f, 0.1f, 0.1f, 0.95f) :
             new Color(0.6f, 0.2f, 0.2f, 0.95f);
 
+        // Изменяем цвет если не подключены
         if (connectionState != ConnectionState.CONNECTED) {
             attackColor = attackButton.isPressed ?
                 new Color(0.3f, 0.3f, 0.3f, 0.95f) :
@@ -374,6 +950,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         Color attackBorderColor = attackButton.isPressed ?
             Color.RED : Color.ORANGE;
 
+        // Изменяем цвет обводки если не подключены
         if (connectionState != ConnectionState.CONNECTED) {
             attackBorderColor = attackButton.isPressed ?
                 Color.GRAY : Color.DARK_GRAY;
@@ -494,6 +1071,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             float errorX = centerX - errorSize / 2;
             float errorY = centerY - errorSize / 2;
 
+            // Простой крестик
             batch.draw(disconnectedIcon, errorX, errorY, errorSize, errorSize);
         }
 
@@ -526,43 +1104,6 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             default:
                 return disconnectedIcon;
         }
-    }
-
-    // Методы для работы с состоянием
-    public enum ConnectionState {
-        DISCONNECTED,
-        CONNECTING,
-        CONNECTED,
-        ERROR,
-        RECONNECTING
-    }
-
-    private static volatile ConnectionState staticConnectionState = ConnectionState.DISCONNECTED;
-    private static volatile String staticStatusMessage = "";
-    private static volatile String staticServerResponse = "";
-
-    public static ConnectionState getStaticConnectionState() {
-        return staticConnectionState;
-    }
-
-    public static void setStaticConnectionState(ConnectionState state) {
-        staticConnectionState = state;
-    }
-
-    public static String getStaticStatusMessage() {
-        return staticStatusMessage;
-    }
-
-    public static void setStaticStatusMessage(String message) {
-        staticStatusMessage = message;
-    }
-
-    public static String getStaticServerResponse() {
-        return staticServerResponse;
-    }
-
-    public static void setStaticServerResponse(String response) {
-        staticServerResponse = response;
     }
 
     @Override
@@ -646,7 +1187,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         if (backButton.isPressed) {
             backButton.isPressed = false;
             if (backButton.contains(touchPos.x, touchPos.y)) {
-                game.setScreenWithTransition(new MainMenuScreen(game));
+                game.setScreen(new MainMenuScreen(game));
             }
             return true;
         }
@@ -708,6 +1249,60 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     @Override
     public void dispose() {
         shapeRenderer.dispose();
-        NetworkManager.shutdown();
+    }
+
+    // Статический метод для полного отключения
+    public static void shutdown() {
+        synchronized (connectionLock) {
+            System.out.println("=== Shutting down multiplayer ===");
+
+            updateStaticState(ConnectionState.DISCONNECTED, "Shutdown");
+
+            // Отменяем задачи
+            if (connectionTask != null && !connectionTask.isDone()) {
+                connectionTask.cancel(true);
+            }
+            if (monitorTask != null && !monitorTask.isDone()) {
+                monitorTask.cancel(true);
+            }
+
+            // Закрываем соединение (статический метод)
+            closeConnectionStatic();
+
+            // Останавливаем исполнители
+            if (connectionExecutor != null) {
+                connectionExecutor.shutdownNow();
+            }
+            if (monitorExecutor != null) {
+                monitorExecutor.shutdownNow();
+            }
+
+            // Сбрасываем флаги
+            isConnecting.set(false);
+            isMonitoring.set(false);
+            connectionId.set(0);
+        }
+    }
+
+    // Статический метод для закрытия соединения
+    private static void closeConnectionStatic() {
+        System.out.println("Static: Closing connection...");
+
+        try {
+            if (out != null) {
+                out.close();
+                out = null;
+            }
+            if (in != null) {
+                in.close();
+                in = null;
+            }
+            if (socket != null) {
+                socket.close();
+                socket = null;
+            }
+        } catch (IOException e) {
+            System.err.println("Error closing connection: " + e.getMessage());
+        }
     }
 }
