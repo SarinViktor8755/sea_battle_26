@@ -5,12 +5,18 @@ import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.NinePatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Base64Coder;
+import com.badlogic.gdx.scenes.scene2d.ui.TextField;
+import com.badlogic.gdx.scenes.scene2d.ui.Skin;
+import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.utils.Align;
 import com.sea.battle.lite.service.AshParticleSystem;
 import com.sea.battle.lite.service.SoundManager;
 import com.sea.battle.lite.service.SimpleButton;
@@ -36,16 +42,32 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     private BitmapFont font;
     private BitmapFont titleFont;
 
+    // Убрал создание дополнительных шрифтов через FreeTypeFontGenerator
+    // Используем только существующие шрифты из AssetManager
+
     // Кнопки
     private SimpleButton backButton;
     private SimpleButton networkIndicator;
     private SimpleButton findGameButton;
-    private SimpleButton attackButton; // Новая кнопка атаки
+    private SimpleButton attackButton;
 
     // Иконки
     private Texture connectedIcon;
     private Texture connectingIcon;
     private Texture disconnectedIcon;
+
+    // Поле ввода ника
+    private TextField nameInputField;
+    private String currentPlayerName;
+    private boolean nameSentToServer = false;
+
+    // UI Stage
+    private Stage uiStage;
+    private Skin uiSkin;
+
+    // Текстуры для UI элементов
+    private Texture textFieldBackground;
+    private Texture textFieldBackgroundFocused;
 
     // Статус подключения
     public enum ConnectionState {
@@ -80,10 +102,9 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     private String serverResponse = "";
 
     // Данные игрока
-    private String playerName;
     private String playerToken;
 
-    // Координаты для атаки (можно менять)
+    // Координаты для атаки
     private int attackX = 1;
     private int attackY = 10;
 
@@ -102,6 +123,13 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     private static long lastActivityTime = 0;
     private static long lastReconnectTime = 0;
 
+    // Константы для UI
+    private static final Color INPUT_FIELD_COLOR = new Color(0.15f, 0.15f, 0.25f, 0.95f);
+    private static final Color INPUT_FIELD_FOCUSED_COLOR = new Color(0.2f, 0.2f, 0.35f, 0.95f);
+    private static final Color INPUT_FIELD_BORDER_COLOR = new Color(0.4f, 0.6f, 1f, 0.8f);
+    private static final Color INPUT_FIELD_SHADOW_COLOR = new Color(0f, 0f, 0f, 0.4f);
+    private static final Color LABEL_SHADOW_COLOR = new Color(0f, 0f, 0f, 0.5f);
+
     public MultiplayerScreen(MainGame game) {
         this.game = game;
         this.batch = game.getBatch();
@@ -112,13 +140,31 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         this.font = assets.getFont("normal");
         this.titleFont = assets.getFont("title");
 
+        // Увеличиваем размер шрифтов
+        if (font != null) {
+            font.getData().setScale(1.3f); // Увеличиваем на 30%
+        }
+        if (titleFont != null) {
+            titleFont.getData().setScale(2.2f); // Увеличиваем более чем в 2 раза
+        }
+
+        // Создаем текстуры для поля ввода
+        createTextFieldTextures();
+
         // Иконки
         this.connectedIcon = assets.getTexture(AssetManager.CONNECT);
         this.disconnectedIcon = assets.getTexture(AssetManager.MUTE);
         this.connectingIcon = assets.getTexture(AssetManager.WATER);
 
+        // Инициализация UI
+        initUI();
+
         // Данные игрока
-        this.playerName = PreferencesManager.getPlayerName();
+        this.currentPlayerName = PreferencesManager.getPlayerName();
+        if (this.currentPlayerName == null || this.currentPlayerName.isEmpty()) {
+            this.currentPlayerName = "Player" + (int)(Math.random() * 1000);
+            PreferencesManager.savePlayerName(this.currentPlayerName);
+        }
         this.playerToken = generatePlayerToken();
 
         // Создаем кнопки
@@ -127,17 +173,105 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         // Синхронизируем состояние
         syncState();
 
-        System.out.println("MultiplayerScreen created. Player: " + playerName);
+        System.out.println("MultiplayerScreen created. Player: " + currentPlayerName);
+    }
+
+    private void createTextFieldTextures() {
+        int width = 400;
+        int height = 70; // Увеличили высоту
+
+        // Текстура для обычного состояния
+        Pixmap pixmap = new Pixmap(width, height, Pixmap.Format.RGBA8888);
+
+        // Рисуем фон с закругленными углами
+        pixmap.setColor(INPUT_FIELD_COLOR);
+        pixmap.fillRectangle(8, 0, width - 16, height);
+        pixmap.fillRectangle(0, 8, width, height - 16);
+        pixmap.fillCircle(8, 8, 8);
+        pixmap.fillCircle(width - 8, 8, 8);
+        pixmap.fillCircle(8, height - 8, 8);
+        pixmap.fillCircle(width - 8, height - 8, 8);
+
+        // Обводка
+        pixmap.setColor(INPUT_FIELD_BORDER_COLOR);
+        for (int i = 0; i < 3; i++) {
+            pixmap.drawRectangle(i, i, width - 2*i, height - 2*i);
+        }
+
+        textFieldBackground = new Texture(pixmap);
+
+        // Текстура для состояния фокуса
+        pixmap.setColor(INPUT_FIELD_FOCUSED_COLOR);
+        pixmap.fillRectangle(8, 0, width - 16, height);
+        pixmap.fillRectangle(0, 8, width, height - 16);
+        pixmap.fillCircle(8, 8, 8);
+        pixmap.fillCircle(width - 8, 8, 8);
+        pixmap.fillCircle(8, height - 8, 8);
+        pixmap.fillCircle(width - 8, height - 8, 8);
+
+        // Яркая обводка для фокуса
+        pixmap.setColor(new Color(0.6f, 0.8f, 1f, 1f));
+        for (int i = 0; i < 4; i++) {
+            pixmap.drawRectangle(i, i, width - 2*i, height - 2*i);
+        }
+
+        textFieldBackgroundFocused = new Texture(pixmap);
+        pixmap.dispose();
+    }
+
+    private void initUI() {
+        uiStage = new Stage();
+        uiSkin = new Skin();
+
+        // Создаем стиль для TextField - используем увеличенный шрифт
+        TextField.TextFieldStyle textFieldStyle = new TextField.TextFieldStyle();
+        textFieldStyle.font = font; // Используем увеличенный шрифт
+        textFieldStyle.fontColor = Color.WHITE;
+        textFieldStyle.cursor = createCursor();
+        textFieldStyle.selection = createSelection();
+        textFieldStyle.background = new com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable(
+            new NinePatch(textFieldBackground, 12, 12, 12, 12)
+        );
+        textFieldStyle.focusedBackground = new com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable(
+            new NinePatch(textFieldBackgroundFocused, 12, 12, 12, 12)
+        );
+
+        uiSkin.add("default", textFieldStyle);
+    }
+
+    private com.badlogic.gdx.scenes.scene2d.utils.Drawable createCursor() {
+        Pixmap cursorPixmap = new Pixmap(4, (int)(font.getLineHeight() * 1.2f), Pixmap.Format.RGBA8888);
+        cursorPixmap.setColor(new Color(1f, 1f, 1f, 0.8f));
+        cursorPixmap.fill();
+        com.badlogic.gdx.scenes.scene2d.utils.Drawable cursor =
+            new com.badlogic.gdx.scenes.scene2d.utils.SpriteDrawable(
+                new com.badlogic.gdx.graphics.g2d.Sprite(new Texture(cursorPixmap)));
+        cursorPixmap.dispose();
+        return cursor;
+    }
+
+    private com.badlogic.gdx.scenes.scene2d.utils.Drawable createSelection() {
+        Pixmap selectionPixmap = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
+        selectionPixmap.setColor(new Color(0.3f, 0.5f, 0.8f, 0.5f));
+        selectionPixmap.fill();
+        com.badlogic.gdx.scenes.scene2d.utils.Drawable selection =
+            new com.badlogic.gdx.scenes.scene2d.utils.SpriteDrawable(
+                new com.badlogic.gdx.graphics.g2d.Sprite(new Texture(selectionPixmap)));
+        selectionPixmap.dispose();
+        return selection;
     }
 
     private void createButtons() {
-        float buttonWidth = MainGame.VIRTUAL_WIDTH * 0.8f;
-        float buttonHeight = 50;
-        float buttonSpacing = 20;
+        float buttonWidth = MainGame.VIRTUAL_WIDTH * 0.85f; // Немного шире
+        float buttonHeight = 70; // Увеличили высоту кнопок
+        float buttonSpacing = 30; // Увеличили отступы
+
+        // Создаем поле ввода ника
+        createNameInputField(buttonWidth, buttonHeight);
 
         // Индикатор сети
-        float indicatorSize = 60;
-        float margin = 50;
+        float indicatorSize = 80; // Увеличили размер индикатора
+        float margin = 70; // Увеличили отступы
         networkIndicator = new SimpleButton(
             MainGame.VIRTUAL_WIDTH - indicatorSize - margin,
             MainGame.VIRTUAL_HEIGHT - indicatorSize - margin,
@@ -163,9 +297,105 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         // Кнопка "BACK TO MENU"
         backButton = new SimpleButton(
             MainGame.VIRTUAL_WIDTH / 2 - buttonWidth / 2,
-            50,
+            80, // Увеличили отступ снизу
             buttonWidth, buttonHeight, "BACK TO MENU"
         );
+    }
+
+    private void createNameInputField(float buttonWidth, float buttonHeight) {
+        float centerX = MainGame.VIRTUAL_WIDTH / 2 - buttonWidth / 2;
+        float centerY = MainGame.VIRTUAL_HEIGHT / 2 + 150; // Подняли выше
+
+        nameInputField = new TextField(currentPlayerName, uiSkin, "default");
+        nameInputField.setPosition(centerX, centerY);
+        nameInputField.setSize(buttonWidth, buttonHeight);
+        nameInputField.setMaxLength(20);
+        nameInputField.setMessageText("Enter your nickname...");
+        nameInputField.setAlignment(Align.center);
+
+        // Обработчик изменений
+        nameInputField.setTextFieldListener(new TextField.TextFieldListener() {
+            @Override
+            public void keyTyped(TextField textField, char key) {
+                // При нажатии Enter или при потере фокуса сохраняем имя
+                if (key == '\n' || key == '\r') {
+                    saveAndSendPlayerName();
+                    Gdx.input.setOnscreenKeyboardVisible(false);
+                }
+            }
+        });
+
+        // Фильтр для символов
+        nameInputField.setTextFieldFilter(new TextField.TextFieldFilter() {
+            @Override
+            public boolean acceptChar(TextField textField, char c) {
+                // Разрешаем буквы, цифры и некоторые символы
+                return Character.isLetterOrDigit(c) || c == '_' || c == '-' || c == ' ' || c == '.';
+            }
+        });
+
+        uiStage.addActor(nameInputField);
+    }
+
+    private void saveAndSendPlayerName() {
+        String newName = nameInputField.getText().trim();
+        if (newName.isEmpty()) {
+            newName = "Player" + (int)(Math.random() * 1000);
+            nameInputField.setText(newName);
+        }
+
+        if (!newName.equals(currentPlayerName)) {
+            currentPlayerName = newName;
+            PreferencesManager.savePlayerName(currentPlayerName);
+            nameSentToServer = false;
+
+            // Отправляем имя на сервер если подключены
+            if (connectionState == ConnectionState.CONNECTED) {
+                sendPlayerNameToServer();
+            }
+
+            System.out.println("Player name updated: " + currentPlayerName);
+        }
+    }
+
+    private void sendPlayerNameToServer() {
+        if (connectionState != ConnectionState.CONNECTED || nameSentToServer) {
+            return;
+        }
+
+        System.out.println("Sending player name to server: " + currentPlayerName);
+
+        connectionExecutor.submit(() -> {
+            try {
+                String encodedName = Base64Coder.encodeString(currentPlayerName);
+                String encodedToken = Base64Coder.encodeString(playerToken);
+
+                String message = String.format("UPDATE_NAME:%s|TOKEN:%s",
+                    encodedName, encodedToken);
+
+                System.out.println("Sending name update: " + message);
+
+                if (out != null && !out.checkError()) {
+                    out.println(message);
+                    out.flush();
+
+                    if (!out.checkError()) {
+                        nameSentToServer = true;
+                        System.out.println("✅ Player name sent to server successfully");
+
+                        Gdx.app.postRunnable(() -> {
+                            staticStatusMessage = "Name updated!";
+                            staticServerResponse = "Welcome, " + currentPlayerName + "!";
+                        });
+                    } else {
+                        throw new IOException("Failed to send name update");
+                    }
+                }
+            } catch (Exception e) {
+                System.err.println("Error sending player name: " + e.getMessage());
+                nameSentToServer = false;
+            }
+        });
     }
 
     private String generatePlayerToken() {
@@ -251,6 +481,10 @@ public class MultiplayerScreen implements Screen, InputProcessor {
                     updateStaticState(ConnectionState.CONNECTED, "Connected!");
                     lastActivityTime = System.currentTimeMillis();
 
+                    // Отправляем имя игрока после подключения
+                    nameSentToServer = false;
+                    sendPlayerNameToServer();
+
                     // Запускаем мониторинг
                     startConnectionMonitor(currentConnectionId);
                 });
@@ -323,7 +557,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
 
     private void sendPlayerInfo() throws IOException {
         if (out != null && socket != null && socket.isConnected() && !socket.isClosed()) {
-            String encodedName = Base64Coder.encodeString(playerName);
+            String encodedName = Base64Coder.encodeString(currentPlayerName);
             String encodedToken = Base64Coder.encodeString(playerToken);
 
             String message = String.format("NAME:%s|TOKEN:%s|VERSION:1.0",
@@ -591,10 +825,8 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             staticServerResponse = "Looking for available players";
         });
 
-        // В реальном приложении здесь будет отправка запроса на поиск игры
         connectionExecutor.submit(() -> {
             try {
-                // Отправляем запрос на поиск игры
                 if (out != null && !out.checkError()) {
                     out.println("FIND_GAME");
                     out.flush();
@@ -605,7 +837,6 @@ public class MultiplayerScreen implements Screen, InputProcessor {
 
                     System.out.println("FIND_GAME request sent");
 
-                    // Читаем ответ (таймаут 10 секунд)
                     String response = readWithTimeout(10000);
 
                     Gdx.app.postRunnable(() -> {
@@ -613,7 +844,6 @@ public class MultiplayerScreen implements Screen, InputProcessor {
                             staticServerResponse = "Game search: " + response;
                             System.out.println("Server response to FIND_GAME: " + response);
 
-                            // Здесь можно обработать ответ сервера
                             if (response.startsWith("MATCH_FOUND")) {
                                 staticStatusMessage = "Game found! Starting...";
                             } else if (response.startsWith("WAITING")) {
@@ -654,12 +884,10 @@ public class MultiplayerScreen implements Screen, InputProcessor {
 
         connectionExecutor.submit(() -> {
             try {
-                // Формируем команду атаки
                 String attackCommand = String.format("ATTACK:X:%d:Y:%d", attackX, attackY);
 
                 System.out.println("Sending attack command: " + attackCommand);
 
-                // Отправляем команду атаки
                 if (out != null && !out.checkError()) {
                     out.println(attackCommand);
                     out.flush();
@@ -670,36 +898,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
 
                     System.out.println("✅ ATTACK command sent successfully");
 
-                    // Читаем ответ сервера на атаку
                     String response = readWithTimeout(5000);
-
-//                    Gdx.app.postRunnable(() -> {
-//                        if (response != null) {
-//                            staticServerResponse = "Attack result: " + response;
-//                            System.out.println("Server response to ATTACK: " + response);
-//
-//                            // Обрабатываем результат атаки
-//                            if (response.startsWith("HIT")) {
-//                                staticStatusMessage = "🎯 Hit!";
-//                                SoundManager.playExplosion(); // Звук попадания
-//                            } else if (response.startsWith("MISS")) {
-//                                staticStatusMessage = "💦 Miss";
-//                                SoundManager.playSplash(); // Звук промаха
-//                            } else if (response.startsWith("INVALID")) {
-//                                staticStatusMessage = "❌ Invalid coordinates";
-//                            } else if (response.startsWith("WIN")) {
-//                                staticStatusMessage = "🏆 You win!";
-//                                SoundManager.playVictory(); // Звук победы
-//                            } else if (response.startsWith("LOSE")) {
-//                                staticStatusMessage = "💀 You lose";
-//                                SoundManager.playDefeat(); // Звук поражения
-//                            }
-//                        } else {
-//                            staticServerResponse = "No response to ATTACK command";
-//                            staticStatusMessage = "Attack timed out";
-//                            System.out.println("⏰ Timeout waiting for attack response");
-//                        }
-//                    });
                 }
             } catch (Exception e) {
                 System.err.println("Error sending attack: " + e.getMessage());
@@ -713,7 +912,6 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         });
     }
 
-    // Статический метод для обновления состояния
     private static void updateStaticState(ConnectionState state, String message) {
         staticConnectionState = state;
         staticStatusMessage = message;
@@ -727,6 +925,9 @@ public class MultiplayerScreen implements Screen, InputProcessor {
 
         // Обновляем таймер анимации
         connectionTimer += delta * CONNECTION_ANIMATION_SPEED;
+
+        // Обновляем UI stage
+        uiStage.act(delta);
 
         // Очистка экрана
         Gdx.gl.glClearColor(0.05f, 0.05f, 0.1f, 1);
@@ -745,25 +946,28 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         // Частицы
         AshParticleSystem.render(batch);
 
-        // Заголовок
-        titleFont.setColor(Color.CYAN);
-        titleFont.draw(batch, "MULTIPLAYER",
-            MainGame.VIRTUAL_WIDTH / 2 - 150,
-            MainGame.VIRTUAL_HEIGHT - 100);
+        // Заголовок с тенью
+        drawTextWithShadow(titleFont, "MULTIPLAYER",
+            MainGame.VIRTUAL_WIDTH / 2 - 220,
+            MainGame.VIRTUAL_HEIGHT - 140,
+            Color.CYAN, 4);
 
-        // Имя игрока
-        font.setColor(Color.YELLOW);
-        font.getData().setScale(1.2f);
-        font.draw(batch, "Player: " + playerName,
-            MainGame.VIRTUAL_WIDTH / 2 - 100,
-            MainGame.VIRTUAL_HEIGHT - 150);
-        font.getData().setScale(1.0f);
+        // Подпись для поля ввода
+        drawTextWithShadow(font, "YOUR NICKNAME:",
+            MainGame.VIRTUAL_WIDTH / 2 - 140,
+            MainGame.VIRTUAL_HEIGHT - 210,
+            Color.YELLOW, 3);
+
+        // Текущий ник (под полем ввода)
+        String displayName = nameInputField.getText().isEmpty() ?
+            currentPlayerName : nameInputField.getText();
+        drawTextWithShadow(font, displayName,
+            MainGame.VIRTUAL_WIDTH / 2 - 120,
+            MainGame.VIRTUAL_HEIGHT - 250,
+            new Color(0.8f, 1f, 0.8f, 1f), 3);
 
         // Статус подключения
         drawConnectionStatus(batch);
-
-        // Техническая информация (только для отладки)
-        drawDebugInfo(batch);
 
         // Координаты атаки
         drawAttackCoordinates(batch);
@@ -774,13 +978,28 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         drawButtons();
         drawNetworkIndicator();
 
+        // Рисуем UI stage (поле ввода)
+        uiStage.draw();
+
         // Частицы
         AshParticleSystem.update(delta);
     }
 
+    private void drawTextWithShadow(BitmapFont font, String text, float x, float y, Color color, int shadowOffset) {
+        // Тень
+        font.setColor(LABEL_SHADOW_COLOR);
+        font.draw(batch, text, x + shadowOffset, y - shadowOffset);
+
+        // Основной текст
+        font.setColor(color);
+        font.draw(batch, text, x, y);
+
+        font.setColor(Color.WHITE);
+    }
+
     private void drawConnectionStatus(SpriteBatch batch) {
-        float centerX = MainGame.VIRTUAL_WIDTH / 2 - 100;
-        float centerY = MainGame.VIRTUAL_HEIGHT / 2 + 100;
+        float centerX = MainGame.VIRTUAL_WIDTH / 2 - 140;
+        float centerY = MainGame.VIRTUAL_HEIGHT / 2 + 40;
 
         // Цвет и текст статуса
         Color statusColor;
@@ -790,19 +1009,18 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         switch (connectionState) {
             case CONNECTING:
                 statusColor = Color.YELLOW;
-                statusText = "Connecting" + getConnectingDots();
+                statusText = "CONNECTING" + getConnectingDots();
                 detailText = "Checking server availability...";
                 break;
             case RECONNECTING:
                 statusColor = Color.ORANGE;
-                statusText = "Reconnecting" + getConnectingDots();
+                statusText = "RECONNECTING" + getConnectingDots();
                 detailText = "Waiting before retry...";
                 break;
             case CONNECTED:
                 statusColor = Color.GREEN;
-                statusText = "Connected ✓";
+                statusText = "CONNECTED ✓";
 
-                // Показываем время с последней активности
                 long inactiveTime = System.currentTimeMillis() - lastActivityTime;
                 if (inactiveTime > 5000) {
                     detailText = "Idle for " + (inactiveTime / 1000) + "s";
@@ -812,75 +1030,56 @@ public class MultiplayerScreen implements Screen, InputProcessor {
                 break;
             case ERROR:
                 statusColor = Color.RED;
-                statusText = "Error!";
+                statusText = "ERROR!";
                 detailText = statusMessage;
                 break;
             case DISCONNECTED:
             default:
                 statusColor = Color.GRAY;
-                statusText = "Disconnected";
+                statusText = "DISCONNECTED";
                 detailText = "Click network indicator to connect";
         }
 
-        // Основной статус
+        // Основной статус с тенью
         font.setColor(statusColor);
-        font.getData().setScale(1.8f);
-        font.draw(batch, statusText, centerX, centerY);
-        font.getData().setScale(1.0f);
+        font.getData().setScale(1.5f);
+        drawTextWithShadow(font, statusText, centerX, centerY, statusColor, 3);
+        font.getData().setScale(1.3f); // Возвращаем к нормальному размеру
 
         // Детальное сообщение
         if (!detailText.isEmpty()) {
             font.setColor(Color.LIGHT_GRAY);
-            font.draw(batch, detailText, centerX, centerY - 35);
+            font.getData().setScale(1.1f);
+            drawTextWithShadow(font, detailText, centerX, centerY - 50, Color.LIGHT_GRAY, 2);
+            font.getData().setScale(1.3f); // Возвращаем к нормальному размеру
         }
 
         // Ответ сервера
         if (!serverResponse.isEmpty() && connectionState == ConnectionState.CONNECTED) {
-            font.setColor(Color.LIGHT_GRAY);
-            font.getData().setScale(0.8f);
+            font.setColor(new Color(0.8f, 0.9f, 1f, 1f));
+            font.getData().setScale(1.0f);
 
             String displayResponse = serverResponse.length() > 40 ?
                 serverResponse.substring(0, 40) + "..." : serverResponse;
 
-            font.draw(batch, "Server: " + displayResponse, 50, 120);
-            font.getData().setScale(1.0f);
+            drawTextWithShadow(font, "Server: " + displayResponse, 70, 160,
+                new Color(0.8f, 0.9f, 1f, 1f), 2);
+            font.getData().setScale(1.3f); // Возвращаем к нормальному размеру
         }
     }
 
     private void drawAttackCoordinates(SpriteBatch batch) {
         font.setColor(Color.ORANGE);
-        font.getData().setScale(1.0f);
+        font.getData().setScale(1.2f);
 
-        float x = MainGame.VIRTUAL_WIDTH - 200;
-        float y = 100;
+        float x = MainGame.VIRTUAL_WIDTH - 240;
+        float y = 140;
 
-        font.draw(batch, "Attack Coordinates:", x, y);
-        font.draw(batch, "X: " + attackX, x + 20, y - 25);
-        font.draw(batch, "Y: " + attackY, x + 20, y - 50);
+        drawTextWithShadow(font, "Attack Coordinates:", x, y, Color.ORANGE, 2);
+        drawTextWithShadow(font, "X: " + attackX, x + 30, y - 40, new Color(1f, 0.7f, 0.3f, 1f), 2);
+        drawTextWithShadow(font, "Y: " + attackY, x + 30, y - 80, new Color(1f, 0.7f, 0.3f, 1f), 2);
 
-        font.getData().setScale(1.0f);
-    }
-
-    private void drawDebugInfo(SpriteBatch batch) {
-        font.setColor(Color.LIGHT_GRAY);
-        font.getData().setScale(0.6f);
-
-        // Информация о подключении
-        String debugInfo = String.format("Connecting: %s | Monitoring: %s | ID: %d",
-            isConnecting.get() ? "YES" : "NO",
-            isMonitoring.get() ? "YES" : "NO",
-            connectionId.get());
-
-        font.draw(batch, debugInfo, 20, 40);
-
-        // Время последней активности
-        long inactiveTime = System.currentTimeMillis() - lastActivityTime;
-        String timeInfo = String.format("Last activity: %ds ago",
-            inactiveTime / 1000);
-
-        font.draw(batch, timeInfo, 20, 25);
-
-        font.getData().setScale(1.0f);
+        font.getData().setScale(1.3f); // Возвращаем к нормальному размеру
     }
 
     private String getConnectingDots() {
@@ -895,112 +1094,139 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     private void drawButtons() {
         shapeRenderer.setProjectionMatrix(game.getCamera().combined);
 
+        // Рисуем тени для кнопок
+        drawButtonShadows();
+
         // Кнопка FIND GAME
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
-        Color findGameColor = findGameButton.isPressed ?
-            new Color(0.1f, 0.3f, 0.1f, 0.95f) :
-            new Color(0.2f, 0.5f, 0.2f, 0.95f);
-
-        // Изменяем цвет если не подключены
-        if (connectionState != ConnectionState.CONNECTED) {
-            findGameColor = findGameButton.isPressed ?
-                new Color(0.3f, 0.3f, 0.3f, 0.95f) :
-                new Color(0.4f, 0.4f, 0.4f, 0.95f);
-        }
-
-        shapeRenderer.setColor(findGameColor);
-        shapeRenderer.rect(findGameButton.x, findGameButton.y,
-            findGameButton.width, findGameButton.height);
-        shapeRenderer.end();
-
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
-        Color findGameBorderColor = findGameButton.isPressed ?
-            Color.LIME : Color.GREEN;
-
-        // Изменяем цвет обводки если не подключены
-        if (connectionState != ConnectionState.CONNECTED) {
-            findGameBorderColor = findGameButton.isPressed ?
-                Color.GRAY : Color.DARK_GRAY;
-        }
-
-        shapeRenderer.setColor(findGameBorderColor);
-        shapeRenderer.rect(findGameButton.x, findGameButton.y,
-            findGameButton.width, findGameButton.height);
-        shapeRenderer.end();
+        drawEnhancedButton(findGameButton,
+            connectionState == ConnectionState.CONNECTED ?
+                new Color(0.2f, 0.5f, 0.2f, 0.95f) :
+                new Color(0.4f, 0.4f, 0.4f, 0.95f),
+            connectionState == ConnectionState.CONNECTED);
 
         // Кнопка ATTACK
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
-        Color attackColor = attackButton.isPressed ?
-            new Color(0.3f, 0.1f, 0.1f, 0.95f) :
-            new Color(0.6f, 0.2f, 0.2f, 0.95f);
-
-        // Изменяем цвет если не подключены
-        if (connectionState != ConnectionState.CONNECTED) {
-            attackColor = attackButton.isPressed ?
-                new Color(0.3f, 0.3f, 0.3f, 0.95f) :
-                new Color(0.4f, 0.4f, 0.4f, 0.95f);
-        }
-
-        shapeRenderer.setColor(attackColor);
-        shapeRenderer.rect(attackButton.x, attackButton.y,
-            attackButton.width, attackButton.height);
-        shapeRenderer.end();
-
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
-        Color attackBorderColor = attackButton.isPressed ?
-            Color.RED : Color.ORANGE;
-
-        // Изменяем цвет обводки если не подключены
-        if (connectionState != ConnectionState.CONNECTED) {
-            attackBorderColor = attackButton.isPressed ?
-                Color.GRAY : Color.DARK_GRAY;
-        }
-
-        shapeRenderer.setColor(attackBorderColor);
-        shapeRenderer.rect(attackButton.x, attackButton.y,
-            attackButton.width, attackButton.height);
-        shapeRenderer.end();
+        drawEnhancedButton(attackButton,
+            connectionState == ConnectionState.CONNECTED ?
+                new Color(0.6f, 0.2f, 0.2f, 0.95f) :
+                new Color(0.4f, 0.4f, 0.4f, 0.95f),
+            connectionState == ConnectionState.CONNECTED);
 
         // Кнопка BACK
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
-        shapeRenderer.setColor(backButton.isPressed ?
-            new Color(0.3f, 0.1f, 0.1f, 0.95f) :
-            new Color(0.5f, 0.2f, 0.2f, 0.95f));
-        shapeRenderer.rect(backButton.x, backButton.y,
-            backButton.width, backButton.height);
-        shapeRenderer.end();
-
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
-        shapeRenderer.setColor(backButton.isPressed ? Color.RED : Color.ORANGE);
-        shapeRenderer.rect(backButton.x, backButton.y,
-            backButton.width, backButton.height);
-        shapeRenderer.end();
+        drawEnhancedButton(backButton,
+            new Color(0.5f, 0.2f, 0.2f, 0.95f),
+            true);
 
         // Текст кнопок
         batch.begin();
+        font.getData().setScale(1.4f); // Увеличиваем шрифт для кнопок
 
         // Текст кнопки FIND GAME
         Color findGameTextColor = connectionState == ConnectionState.CONNECTED ?
             Color.WHITE : Color.GRAY;
+        font.setColor(Color.BLACK);
+        font.draw(batch, findGameButton.text,
+            findGameButton.x + (findGameButton.width - 150) / 2 + 2,
+            findGameButton.y + findGameButton.height / 2 + 8 - 2);
+
         font.setColor(findGameTextColor);
         font.draw(batch, findGameButton.text,
-            findGameButton.x + (findGameButton.width - 100) / 2,
-            findGameButton.y + findGameButton.height / 2 + 5);
+            findGameButton.x + (findGameButton.width - 150) / 2,
+            findGameButton.y + findGameButton.height / 2 + 8);
 
         // Текст кнопки ATTACK
         Color attackTextColor = connectionState == ConnectionState.CONNECTED ?
             Color.WHITE : Color.GRAY;
+        font.setColor(Color.BLACK);
+        font.draw(batch, attackButton.text,
+            attackButton.x + (attackButton.width - 240) / 2 + 2,
+            attackButton.y + attackButton.height / 2 + 8 - 2);
+
         font.setColor(attackTextColor);
         font.draw(batch, attackButton.text,
-            attackButton.x + (attackButton.width - 180) / 2,
-            attackButton.y + attackButton.height / 2 + 5);
+            attackButton.x + (attackButton.width - 240) / 2,
+            attackButton.y + attackButton.height / 2 + 8);
 
         // Текст кнопки BACK
+        font.setColor(Color.BLACK);
+        font.draw(batch, backButton.text,
+            backButton.x + (backButton.width - 170) / 2 + 2,
+            backButton.y + backButton.height / 2 + 8 - 2);
+
         font.setColor(Color.WHITE);
         font.draw(batch, backButton.text,
-            backButton.x + (backButton.width - 120) / 2,
-            backButton.y + backButton.height / 2 + 5);
+            backButton.x + (backButton.width - 170) / 2,
+            backButton.y + backButton.height / 2 + 8);
+
+        font.getData().setScale(1.3f); // Возвращаем к нормальному размеру
         batch.end();
+    }
+
+    private void drawButtonShadows() {
+        shapeRenderer.setProjectionMatrix(game.getCamera().combined);
+        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
+        shapeRenderer.setColor(new Color(0, 0, 0, 0.4f));
+
+        // Тени для всех кнопок
+        shapeRenderer.rect(findGameButton.x + 6, findGameButton.y - 6,
+            findGameButton.width, findGameButton.height);
+        shapeRenderer.rect(attackButton.x + 6, attackButton.y - 6,
+            attackButton.width, attackButton.height);
+        shapeRenderer.rect(backButton.x + 6, backButton.y - 6,
+            backButton.width, backButton.height);
+
+        shapeRenderer.end();
+    }
+
+    private void drawEnhancedButton(SimpleButton button, Color baseColor, boolean enabled) {
+        float actualX = button.x;
+        float actualY = button.y;
+        float actualWidth = button.width;
+        float actualHeight = button.height;
+
+        // Основной фон
+        shapeRenderer.setProjectionMatrix(game.getCamera().combined);
+        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
+
+        Color buttonColor = button.isPressed ?
+            baseColor.cpy().mul(0.7f, 0.7f, 0.7f, 1f) :
+            (button.isHovered && enabled ?
+                baseColor.cpy().mul(1.1f, 1.1f, 1.1f, 1f) :
+                baseColor);
+
+        shapeRenderer.setColor(buttonColor);
+
+        // Закругленные углы
+        float radius = 20f; // Увеличили радиус скругления
+        shapeRenderer.rect(actualX + radius, actualY, actualWidth - 2 * radius, actualHeight);
+        shapeRenderer.rect(actualX, actualY + radius, actualWidth, actualHeight - 2 * radius);
+        shapeRenderer.circle(actualX + radius, actualY + radius, radius);
+        shapeRenderer.circle(actualX + actualWidth - radius, actualY + radius, radius);
+        shapeRenderer.circle(actualX + radius, actualY + actualHeight - radius, radius);
+        shapeRenderer.circle(actualX + actualWidth - radius, actualY + actualHeight - radius, radius);
+        shapeRenderer.end();
+
+        // Обводка
+        shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
+        Gdx.gl.glLineWidth(4); // Увеличили толщину обводки
+
+        Color borderColor = button.isPressed ?
+            new Color(1f, 1f, 1f, 0.9f) :
+            (button.isHovered && enabled ?
+                new Color(1f, 1f, 0.8f, 0.9f) :
+                new Color(0.9f, 0.9f, 0.9f, 0.7f));
+
+        shapeRenderer.setColor(borderColor);
+        shapeRenderer.rect(actualX, actualY, actualWidth, actualHeight);
+        shapeRenderer.end();
+        Gdx.gl.glLineWidth(1);
+
+        // Внутреннее свечение при наведении
+        if (button.isHovered && enabled && !button.isPressed) {
+            shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
+            shapeRenderer.setColor(new Color(1, 1, 1, 0.3f));
+            shapeRenderer.rect(actualX + 3, actualY + 3, actualWidth - 6, actualHeight - 6);
+            shapeRenderer.end();
+        }
     }
 
     private void drawNetworkIndicator() {
@@ -1012,8 +1238,14 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         float centerX = actualX + radius;
         float centerY = actualY + radius;
 
-        // Фон индикатора
+        // Тень индикатора
         shapeRenderer.setProjectionMatrix(game.getCamera().combined);
+        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
+        shapeRenderer.setColor(new Color(0, 0, 0, 0.4f));
+        shapeRenderer.circle(centerX + 4, centerY - 4, radius);
+        shapeRenderer.end();
+
+        // Фон индикатора
         shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
 
         Color indicatorColor = getIndicatorColor();
@@ -1028,7 +1260,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         // Обводка
         shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
         shapeRenderer.setColor(Color.WHITE);
-        Gdx.gl.glLineWidth(3);
+        Gdx.gl.glLineWidth(5);
         shapeRenderer.circle(centerX, centerY, radius);
         shapeRenderer.end();
         Gdx.gl.glLineWidth(1);
@@ -1050,13 +1282,13 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         batch.begin();
         Texture icon = getIndicatorIcon();
         if (icon != null) {
-            float iconSize = actualWidth * 0.6f;
+            float iconSize = actualWidth * 0.65f;
             float iconX = centerX - iconSize / 2;
             float iconY = centerY - iconSize / 2;
 
-            // Тень
-            batch.setColor(0, 0, 0, 0.3f);
-            batch.draw(icon, iconX + 2, iconY - 2, iconSize, iconSize);
+            // Тень иконки
+            batch.setColor(0, 0, 0, 0.5f);
+            batch.draw(icon, iconX + 3, iconY - 3, iconSize, iconSize);
 
             // Сама иконка
             batch.setColor(Color.WHITE);
@@ -1066,12 +1298,11 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         // Мигание при ошибке
         if (connectionState == ConnectionState.ERROR) {
             float errorAlpha = 0.5f + 0.5f * (float)Math.sin(connectionTimer * 8);
-            batch.setColor(1, 0, 0, errorAlpha);
-            float errorSize = actualWidth * 0.4f;
+            batch.setColor(1, 0.3f, 0.3f, errorAlpha);
+            float errorSize = actualWidth * 0.45f;
             float errorX = centerX - errorSize / 2;
             float errorY = centerY - errorSize / 2;
 
-            // Простой крестик
             batch.draw(disconnectedIcon, errorX, errorY, errorSize, errorSize);
         }
 
@@ -1107,13 +1338,19 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     }
 
     @Override
-    public boolean keyDown(int keycode) { return false; }
+    public boolean keyDown(int keycode) {
+        return uiStage.keyDown(keycode);
+    }
 
     @Override
-    public boolean keyUp(int keycode) { return false; }
+    public boolean keyUp(int keycode) {
+        return uiStage.keyUp(keycode);
+    }
 
     @Override
-    public boolean keyTyped(char character) { return false; }
+    public boolean keyTyped(char character) {
+        return uiStage.keyTyped(character);
+    }
 
     @Override
     public boolean touchDown(int screenX, int screenY, int pointer, int button) {
@@ -1122,6 +1359,12 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         Vector3 touchPos = new Vector3(screenX, screenY, 0);
         game.getViewport().unproject(touchPos);
 
+        // Сначала проверяем поле ввода
+        if (isTouchInNameInputField(touchPos.x, touchPos.y)) {
+            return uiStage.touchDown(screenX, screenY, pointer, button);
+        }
+
+        // Затем проверяем остальные кнопки
         if (networkIndicator.contains(touchPos.x, touchPos.y)) {
             networkIndicator.isPressed = true;
             SoundManager.playButtonClick();
@@ -1151,12 +1394,27 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         return false;
     }
 
+    private boolean isTouchInNameInputField(float touchX, float touchY) {
+        float fieldX = nameInputField.getX();
+        float fieldY = nameInputField.getY();
+        float fieldWidth = nameInputField.getWidth();
+        float fieldHeight = nameInputField.getHeight();
+
+        return touchX >= fieldX && touchX <= fieldX + fieldWidth &&
+            touchY >= fieldY && touchY <= fieldY + fieldHeight;
+    }
+
     @Override
     public boolean touchUp(int screenX, int screenY, int pointer, int button) {
         if (pointer > 0) return false;
 
         Vector3 touchPos = new Vector3(screenX, screenY, 0);
         game.getViewport().unproject(touchPos);
+
+        // Проверяем поле ввода (отправка имени при потере фокуса)
+        if (nameInputField.hasKeyboardFocus()) {
+            saveAndSendPlayerName();
+        }
 
         if (networkIndicator.isPressed) {
             networkIndicator.isPressed = false;
@@ -1192,7 +1450,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             return true;
         }
 
-        return false;
+        return uiStage.touchUp(screenX, screenY, pointer, button);
     }
 
     @Override
@@ -1205,18 +1463,20 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             findGameButton.isHovered = findGameButton.contains(touchPos.x, touchPos.y);
             attackButton.isHovered = attackButton.contains(touchPos.x, touchPos.y);
             backButton.isHovered = backButton.contains(touchPos.x, touchPos.y);
+
+            uiStage.touchDragged(screenX, screenY, pointer);
         }
         return false;
     }
 
     @Override
     public boolean mouseMoved(int screenX, int screenY) {
-        return false;
+        return uiStage.mouseMoved(screenX, screenY);
     }
 
     @Override
     public boolean scrolled(float amountX, float amountY) {
-        return false;
+        return uiStage.scrolled(amountX, amountY);
     }
 
     @Override
@@ -1225,12 +1485,13 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         findGameButton.isPressed = false;
         attackButton.isPressed = false;
         backButton.isPressed = false;
-        return false;
+        return uiStage.touchCancelled(screenX, screenY, pointer, button);
     }
 
     @Override
     public void resize(int width, int height) {
         game.getViewport().update(width, height, true);
+        uiStage.getViewport().update(width, height, true);
     }
 
     @Override
@@ -1244,21 +1505,32 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     @Override
     public void hide() {
         Gdx.input.setInputProcessor(null);
+        saveAndSendPlayerName();
     }
 
     @Override
     public void dispose() {
         shapeRenderer.dispose();
+        if (uiStage != null) {
+            uiStage.dispose();
+        }
+        if (uiSkin != null) {
+            uiSkin.dispose();
+        }
+        if (textFieldBackground != null) {
+            textFieldBackground.dispose();
+        }
+        if (textFieldBackgroundFocused != null) {
+            textFieldBackgroundFocused.dispose();
+        }
     }
 
-    // Статический метод для полного отключения
     public static void shutdown() {
         synchronized (connectionLock) {
             System.out.println("=== Shutting down multiplayer ===");
 
             updateStaticState(ConnectionState.DISCONNECTED, "Shutdown");
 
-            // Отменяем задачи
             if (connectionTask != null && !connectionTask.isDone()) {
                 connectionTask.cancel(true);
             }
@@ -1266,10 +1538,8 @@ public class MultiplayerScreen implements Screen, InputProcessor {
                 monitorTask.cancel(true);
             }
 
-            // Закрываем соединение (статический метод)
             closeConnectionStatic();
 
-            // Останавливаем исполнители
             if (connectionExecutor != null) {
                 connectionExecutor.shutdownNow();
             }
@@ -1277,14 +1547,12 @@ public class MultiplayerScreen implements Screen, InputProcessor {
                 monitorExecutor.shutdownNow();
             }
 
-            // Сбрасываем флаги
             isConnecting.set(false);
             isMonitoring.set(false);
             connectionId.set(0);
         }
     }
 
-    // Статический метод для закрытия соединения
     private static void closeConnectionStatic() {
         System.out.println("Static: Closing connection...");
 

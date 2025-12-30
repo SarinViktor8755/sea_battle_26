@@ -1,6 +1,7 @@
 package com.sea.battle.lite;
 
 import com.badlogic.gdx.Game;
+import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
@@ -8,6 +9,7 @@ import com.badlogic.gdx.utils.viewport.FitViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
 import com.sea.battle.lite.service.AshParticleSystem;
 import com.sea.battle.lite.service.SoundManager;
+import com.sea.battle.lite.service.NetworkManager;
 
 public class MainGame extends Game {
     SpriteBatch batch;
@@ -19,8 +21,6 @@ public class MainGame extends Game {
 
     public static final int VIRTUAL_WIDTH = 480;
     public static final int VIRTUAL_HEIGHT = 1000;
-
-
 
     @Override
     public void create() {
@@ -36,12 +36,27 @@ public class MainGame extends Game {
 
         SoundManager.initialize();
         setScreen(new MainMenuScreen(this));
+
+        // Добавляем обработчик закрытия приложения
+        Gdx.app.addLifecycleListener(new com.badlogic.gdx.LifecycleListener() {
+            @Override
+            public void pause() {
+                // Не нужно делать ничего особенного при паузе
+            }
+
+            @Override
+            public void resume() {
+                // Не нужно делать ничего особенного при возобновлении
+            }
+
+            @Override
+            public void dispose() {
+                // Этот метод вызывается при завершении приложения
+                System.out.println("Application is closing, performing cleanup...");
+                cleanup();
+            }
+        });
     }
-
-
-    // Метод для переключения экрана (простой вариант без анимации)
-
-
 
     @Override
     public void render() {
@@ -62,14 +77,48 @@ public class MainGame extends Game {
 
     @Override
     public void dispose() {
-        batch.dispose();
-        assetManager.dispose();
+        System.out.println("MainGame.dispose() called");
+        cleanup();
+    }
 
-        // Освобождаем звуковые ресурсы
-        SoundManager.dispose();
+    private void cleanup() {
+        System.out.println("Starting cleanup process...");
 
-        if (getScreen() != null) {
-            getScreen().dispose();
+        try {
+            // 1. Останавливаем текущий экран
+            if (getScreen() != null) {
+                System.out.println("Disposing current screen...");
+                getScreen().dispose();
+            }
+
+            // 2. Останавливаем звук
+            System.out.println("Disposing sound...");
+            SoundManager.dispose();
+
+            // 3. Останавливаем NetworkManager
+            System.out.println("Shutting down NetworkManager...");
+            NetworkManager.shutdown();
+
+            // 4. Останавливаем систему частиц
+            System.out.println("Disposing particle system...");
+            AshParticleSystem.dispose();
+
+            // 5. Освобождаем ресурсы AssetManager
+            System.out.println("Disposing AssetManager...");
+            assetManager.dispose();
+
+            // 6. Освобождаем SpriteBatch
+            System.out.println("Disposing SpriteBatch...");
+            if (batch != null) {
+                batch.dispose();
+                batch = null;
+            }
+
+            System.out.println("Cleanup completed successfully!");
+
+        } catch (Exception e) {
+            System.err.println("Error during cleanup: " + e.getMessage());
+            e.printStackTrace();
         }
     }
 
@@ -84,7 +133,6 @@ public class MainGame extends Game {
     public Viewport getViewport() {
         return viewport;
     }
-
 
     public AssetManager getAssetManager() {
         return assetManager;
@@ -103,6 +151,7 @@ public class MainGame extends Game {
                 old.dispose();
             } catch (Throwable t) {
                 // Не падаем из-за dispose; при желании можно залогировать через Gdx.app.error(...)
+                System.err.println("Error disposing old screen: " + t.getMessage());
             }
         }
     }

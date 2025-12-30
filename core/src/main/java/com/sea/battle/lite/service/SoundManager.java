@@ -22,7 +22,7 @@ public final class SoundManager {
     private static final long WATER_HIT_DELAY_MS = 120;
     private static final long SHIP_HIT_DELAY_MS  = 120;
     private static final long SHIP_DESTROY_DELAY_MS = 80;
-    private static final long CLICK_DELAY_MS     = 100;
+    private static final long CLICK_DELAY_MS = 100;
 
     // SFX
     private static Sound waterHitSound;
