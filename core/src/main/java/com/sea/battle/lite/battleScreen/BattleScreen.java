@@ -125,6 +125,8 @@ public class BattleScreen implements Screen {
 
     private static final boolean DEBUG_UI = false; // set true to see table bounds
 
+    private Texture bgTexture;
+
     public BattleScreen(MainGame game) {
         this.game = game;
         this.assetManager = AssetManager.getInstance();
@@ -242,6 +244,7 @@ public class BattleScreen implements Screen {
 
         stage = new Stage(viewport, batch);
 
+
         root = new Table();
         root.setFillParent(true);
         root.top().padTop(8).padLeft(10).padRight(10);
@@ -278,16 +281,29 @@ public class BattleScreen implements Screen {
         Table midBar = new Table();
         midBar.add(scoreLabel).expandX().left();
         midBar.add(shipsLabel).right();
+        // Создаем текстуру для полупрозрачного темного фона
+        Pixmap bgPixmap = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
+        bgPixmap.setColor(new Color(0, 0, 0, 0.7f)); // Черный с 70% прозрачности
+        bgPixmap.fill();
+        bgTexture = new Texture(bgPixmap);
+        bgPixmap.dispose();
+        skin.add("dark_bg", bgTexture);
+
 
         Table info = new Table();
         info.add(turnLabel).expandX().center().padBottom(4).row();
         info.add(midBar).expandX().fillX().row();
+
+        info.setBackground(skin.newDrawable("dark_bg")); // Добавляем фон
 
         root.add(info).expandX().fillX().padBottom(8).row();
 
         // Opponent field slot (BOTTOM) — THIS is the clickable field
         opponentFieldSlot = new FieldSlot();
         root.add(opponentFieldSlot).center().padBottom(14).row();
+
+
+
 
         if (DEBUG_UI) {
             stage.setDebugAll(true);
@@ -897,6 +913,8 @@ public class BattleScreen implements Screen {
         tempShipCellsPool.clear();
         resetBatchState();
     }
+
+
 
     private static class FieldSlot extends Actor { }
 }

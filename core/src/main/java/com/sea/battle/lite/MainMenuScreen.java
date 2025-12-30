@@ -221,7 +221,7 @@ public class MainMenuScreen implements Screen, InputProcessor {
         // Тень для каждой кнопки
         drawShadow(singlePlayerButton);
         drawShadow(multiPlayerButton);
-        drawShadow(muteSoundButton);  // Тень для кнопки MUTE
+      //  drawShadow(muteSoundButton);  // Тень для кнопки MUTE
     }
 
     private void drawShadow(SimpleButton button) {
@@ -278,7 +278,7 @@ public class MainMenuScreen implements Screen, InputProcessor {
         shapeRenderer.end();
 
         shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
-        Gdx.gl.glLineWidth(2);
+         Gdx.gl.glLineWidth(2);
         if (button.isPressed) {
             shapeRenderer.setColor(new Color(0, 1, 0, 0.8f));
         } else if (button.isHovered) {
@@ -333,20 +333,7 @@ public class MainMenuScreen implements Screen, InputProcessor {
         shapeRenderer.circle(actualX + actualWidth - radius, actualY + actualHeight - radius, radius);
         shapeRenderer.end();
 
-        // Обводка кнопки
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
-        Gdx.gl.glLineWidth(3);
-        if (button.isPressed) {
-            shapeRenderer.setColor(new Color(1, 1, 0, 0.8f)); // Желтая обводка при нажатии
-        } else if (button.isHovered) {
-            shapeRenderer.setColor(new Color(1, 1, 1, 0.8f)); // Белая обводка при наведении
-        } else {
-            shapeRenderer.setColor(new Color(0.9f, 0.9f, 0.9f, 0.6f)); // Светло-серая обводка
-        }
-        shapeRenderer.rect(actualX, actualY, actualWidth, actualHeight);
-        shapeRenderer.end();
-
-        Gdx.gl.glLineWidth(1);
+        // УБРАНА ОБВОДКА КНОПКИ MUTE - удален белый контур
     }
 
     private void drawButtonIconsAndText(SpriteBatch batch) {
