@@ -720,12 +720,12 @@ public class BattleScreen implements Screen {
         if (opponentLost || playerLost) {
             if (opponentLost) {
                 playerScore++;
-                gameResultMessage = "YOU WIN!";
                 stats.setPlayerWon(true);
+                gameResultMessage = "VICTORY!";
             } else {
                 opponentScore++;
-                gameResultMessage = "YOU LOSE!";
                 stats.setPlayerWon(false);
+                gameResultMessage = "DEFEAT!";
             }
 
             stats.updateFinalStats(game_match.getPlayerField(), game_match.getOpponentField());
@@ -733,7 +733,7 @@ public class BattleScreen implements Screen {
             gameFinished = true;
             gameOverTimer = 0f;
             showContinuePrompt = false;
-            showStatistics = false;
+            showStatistics = true;  // Показываем статистику вместо "tap anywhere to continue"
 
             playerTurn = true;
             inputProcessor.updateSelection(-1, -1, false);
@@ -750,7 +750,18 @@ public class BattleScreen implements Screen {
             }
         }
     }
+    // Геттеры для доступа из BattleRenderer
+    public boolean isShowStatistics() {
+        return showStatistics;
+    }
 
+    public String getGameResultMessage() {
+        return gameResultMessage;
+    }
+
+    public GameStatistics getGameStatistics() {
+        return stats;
+    }
     private void recalculateOpponentShips() {
         Field opponentField = game_match.getOpponentField();
         if (opponentField == null) {
