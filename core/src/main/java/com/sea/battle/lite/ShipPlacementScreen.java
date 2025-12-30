@@ -415,7 +415,8 @@ public class ShipPlacementScreen implements Screen {
         if (font == null) font = new BitmapFont();
         if (titleFont == null) titleFont = font;
 
-        Label.LabelStyle titleStyle = new Label.LabelStyle(titleFont, Color.CYAN);
+        // Создаем стили БЕЗ предварительного масштабирования
+        Label.LabelStyle titleStyle = new Label.LabelStyle(titleFont, new Color(0.1f, 0.8f, 1f, 1f));
         Label.LabelStyle normalStyle = new Label.LabelStyle(font, Color.WHITE);
         skin.add("title", titleStyle);
         skin.add("normal", normalStyle);
@@ -438,9 +439,14 @@ public class ShipPlacementScreen implements Screen {
         stage.setDebugAll(DEBUG_UI);
         if (DEBUG_UI) root.debugAll();
 
+        // Создаем заголовок
         titleLabel = new Label("SHIP PLACEMENT", skin, "title");
         titleLabel.setAlignment(Align.center);
 
+        // УВЕЛИЧИВАЕМ МАСШТАБ ПРЯМО В LABEL
+        titleLabel.setFontScale(2.5f); // <-- ГЛАВНОЕ ИЗМЕНЕНИЕ!
+
+        // ... остальной код без изменений ...
         statusLabel = new Label("", skin, "normal");
         statusLabel.setAlignment(Align.center);
 
@@ -476,10 +482,11 @@ public class ShipPlacementScreen implements Screen {
         });
 
         fieldSlot = new FieldSlot();
-        fieldSlot.setTouchable(Touchable.disabled); // важно: stage не должен “съедать” события поля
+        fieldSlot.setTouchable(Touchable.disabled);
         fieldSlot.setSize(fieldWidth, fieldHeight);
 
-        root.add(titleLabel).padTop(20).expandX().fillX().row();
+        // Размещение элементов
+        root.add(titleLabel).padTop(50).expandX().fillX().height(100).row();
         root.add().expandY().fillY().row();
 
         Table bottom = new Table();
