@@ -423,6 +423,7 @@ public class ShipPlacementScreen implements Screen {
 
         TextButton.TextButtonStyle btnStyle = new TextButton.TextButtonStyle();
         btnStyle.font = font;
+        btnStyle.font.getData().setScale(1.5f); // ← ДОБАВЛЕНО
         btnStyle.fontColor = Color.WHITE;
         btnStyle.up = skin.newDrawable("white", new Color(0.2f, 0.2f, 0.4f, 0.95f));
         btnStyle.down = skin.newDrawable("white", new Color(0.1f, 0.1f, 0.3f, 0.95f));

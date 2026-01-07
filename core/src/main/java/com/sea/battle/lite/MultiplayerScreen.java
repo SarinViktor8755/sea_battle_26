@@ -271,7 +271,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
 
         // Индикатор сети
         float indicatorSize = 80; // Увеличили размер индикатора
-        float margin = 70; // Увеличили отступы
+        float margin = 50; // Увеличили отступы
         networkIndicator = new SimpleButton(
             MainGame.VIRTUAL_WIDTH - indicatorSize - margin,
             MainGame.VIRTUAL_HEIGHT - indicatorSize - margin,
@@ -886,7 +886,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             try {
                 String attackCommand = String.format("ATTACK:X:%d:Y:%d", attackX, attackY);
 
-                System.out.println("Sending attack command: " + attackCommand);
+                /// System.out.println("Sending attack command: " + attackCommand);
 
                 if (out != null && !out.checkError()) {
                     out.println(attackCommand);
