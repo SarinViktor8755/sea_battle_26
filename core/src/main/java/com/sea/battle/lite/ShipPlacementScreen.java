@@ -445,7 +445,7 @@ public class ShipPlacementScreen implements Screen {
         titleLabel.setAlignment(Align.center);
 
         // УВЕЛИЧИВАЕМ МАСШТАБ ПРЯМО В LABEL
-        titleLabel.setFontScale(2.5f); // <-- ГЛАВНОЕ ИЗМЕНЕНИЕ!
+          titleLabel.setFontScale(1.5f); // <-- ГЛАВНОЕ ИЗМЕНЕНИЕ!
 
         // ... остальной код без изменений ...
         statusLabel = new Label("", skin, "normal");

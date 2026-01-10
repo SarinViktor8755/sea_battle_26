@@ -358,7 +358,7 @@ public class MainMenuScreen implements Screen, InputProcessor {
             batch.draw(icon, iconX, iconY, iconSize, iconSize);
         }
 
-        font.getData().setScale(1.8f);
+        //font.getData().setScale(1.8f);
         font.setColor(0, 0, 0, 0.7f);
         layout.setText(font, button.text);
         float textX = actualX + (actualWidth - layout.width) / 2;
@@ -374,7 +374,7 @@ public class MainMenuScreen implements Screen, InputProcessor {
             font.setColor(Color.WHITE);
         }
         font.draw(batch, button.text, textX, textY);
-        font.getData().setScale(1.5f);
+     //   font.getData().setScale(1.5f);
     }
 
     private void drawMuteButton(SpriteBatch batch) {

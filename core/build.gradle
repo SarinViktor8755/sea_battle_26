@@ -8,7 +8,7 @@ dependencies {
 
 
 
-
+  api "com.badlogicgames.gdx:gdx-freetype:$gdxVersion"
   if(enableGraalNative == 'true') {
     implementation "io.github.berstanio:gdx-svmhelper-annotations:$graalHelperVersion"
   }

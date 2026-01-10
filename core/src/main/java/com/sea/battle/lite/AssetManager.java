@@ -3,8 +3,10 @@ package com.sea.battle.lite;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.audio.Music;
 import com.badlogic.gdx.audio.Sound;
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
+import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.utils.ObjectMap;
 
 public class AssetManager {
@@ -29,6 +31,8 @@ public class AssetManager {
     public static final String BG_BATTLE = "bg_game.jpg";
     public static final String MUTE = "mute_icon.png";
     public static final String UNMUTE = "unmute_icon.png";
+
+    private static final String FONT_TTF = "font/fondOne.ttf";
 
     private AssetManager() {
         manager = new com.badlogic.gdx.assets.AssetManager();
@@ -74,7 +78,7 @@ public class AssetManager {
         loadMusic("music_ost.mp3"); // ← должно быть раскомментировано!
 
         // Шрифты
-        createSimpleFonts();
+        createTtfFonts();
 
         manager.finishLoading();
         System.out.println("Assets loaded successfully");
@@ -157,5 +161,64 @@ public class AssetManager {
         sounds.clear();
         fonts.clear();
         instance = null;
+    }
+
+    // Символы: латиница (DEFAULT_CHARS) + кириллица + типографика
+    private static final String CYRILLIC =
+        "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ" +
+            "абвгдеёжзийклмнопрстуфхцчшщъыьэюя";
+
+    private static final String EXTRA =
+        "№«»—–…•×÷€™“”\"'";
+
+    private static final String FONT_CHARS =
+        FreeTypeFontGenerator.DEFAULT_CHARS + CYRILLIC + EXTRA;
+
+    private void createTtfFonts() {
+        // Если TTF не найден — откатимся на дефолтные шрифты, чтобы игра не падала
+        if (!Gdx.files.internal(FONT_TTF).exists()) {
+            System.out.println("❌ Font not found: " + FONT_TTF + " -> fallback to BitmapFont()");
+            createSimpleFonts(); // ваш старый метод можно оставить как fallback
+            return;
+        }
+
+        FreeTypeFontGenerator gen = null;
+        try {
+            gen = new FreeTypeFontGenerator(Gdx.files.internal(FONT_TTF));
+
+            fonts.put("small",  gen.generateFont(makeFontParam(12)));
+            fonts.put("normal", gen.generateFont(makeFontParam(16)));
+            fonts.put("large",  gen.generateFont(makeFontParam(20)));
+            fonts.put("title",  gen.generateFont(makeFontParam(28)));
+
+            System.out.println("✅ TTF fonts generated from: " + FONT_TTF);
+        } catch (Exception e) {
+            System.err.println("Error generating TTF fonts: " + e.getMessage());
+            createSimpleFonts();
+        } finally {
+            if (gen != null) gen.dispose();
+        }
+    }
+
+    private FreeTypeFontGenerator.FreeTypeFontParameter makeFontParam(int sizePx) {
+        FreeTypeFontGenerator.FreeTypeFontParameter p = new FreeTypeFontGenerator.FreeTypeFontParameter();
+        p.size = sizePx;
+        p.characters = FONT_CHARS;
+
+        // Фильтры + mipmaps для приятного масштабирования
+        p.genMipMaps = true;
+        p.minFilter = Texture.TextureFilter.MipMapLinearLinear;
+        p.magFilter = Texture.TextureFilter.Linear;
+
+        // Читаемость на фоне
+        p.color = Color.WHITE;
+        p.borderWidth = 1;
+        p.borderColor = new Color(0, 0, 0, 0.25f);
+        p.shadowOffsetX = 2;
+        p.shadowOffsetY = 2;
+        p.shadowColor = new Color(0, 0, 0, 0.35f);
+
+        p.kerning = true;
+        return p;
     }
 }

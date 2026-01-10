@@ -106,10 +106,10 @@ public class PlacementRenderer {
 
         // Инструкции
         font.setColor(Color.LIGHT_GRAY);
-        font.getData().setScale(0.9f);
+      //  font.getData().setScale(0.9f);
         String instructions = "Drag to move | Double-tap to rotate";
         font.draw(batch, instructions, 20, manager.getFieldStartY() - 10);
-        font.getData().setScale(1.2f);
+       // font.getData().setScale(1.2f);
 
         // Отрисовка поля
         drawField(batch);

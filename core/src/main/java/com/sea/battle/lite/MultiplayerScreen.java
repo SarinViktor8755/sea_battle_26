@@ -141,12 +141,12 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         this.titleFont = assets.getFont("title");
 
         // Увеличиваем размер шрифтов
-        if (font != null) {
-            font.getData().setScale(1.3f); // Увеличиваем на 30%
-        }
-        if (titleFont != null) {
-            titleFont.getData().setScale(2.2f); // Увеличиваем более чем в 2 раза
-        }
+//        if (font != null) {
+//            font.getData().setScale(1.3f); // Увеличиваем на 30%
+//        }
+//        if (titleFont != null) {
+//            titleFont.getData().setScale(2.2f); // Увеличиваем более чем в 2 раза
+//        }
 
         // Создаем текстуры для поля ввода
         createTextFieldTextures();
