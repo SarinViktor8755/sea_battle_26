@@ -297,37 +297,49 @@ public class BattleRenderer {
             font.setColor(Color.WHITE);
         }
 
-        // Подсказка для продолжения (с мерцанием) - всегда показываем
+// Подсказка для продолжения: мерцание раз в 0.5 сек + автоподгон по ширине
         if (font != null) {
-            font.getData().setScale(0.6f); // Немного увеличим размер для лучшей читаемости
+            // Сохраняем состояние шрифта
+            final Color oldColor = font.getColor().cpy();
+            final float oldScaleX = font.getData().scaleX;
+            final float oldScaleY = font.getData().scaleY;
 
-            String continueText = I18n.t("battle.tap_continue");
-            glyphLayout.setText(font, continueText);
-            float continueX = VIRTUAL_WIDTH / 2 - glyphLayout.width / 2;
-            float continueY = VIRTUAL_HEIGHT / 2 - 300;
+            final String continueText = I18n.t("battle.tap_continue");
 
-            // Мерцающий эффект - используем синусоиду для плавного мерцания
-            long currentTime = System.currentTimeMillis();
-            float timeFactor = currentTime * 0.003f; // Скорость мерцания
-            float alpha = (float)(Math.sin(timeFactor) * 0.5 + 0.5); // От 0.0 до 1.0
+            // Ограничение по ширине (чтобы никогда не вылезало за экран)
+            final float maxWidth = VIRTUAL_WIDTH - 40f;   // поля по 20px слева/справа
+            final float centerX = VIRTUAL_WIDTH / 2f;
+            final float y = VIRTUAL_HEIGHT / 2f - 300f;
 
-            // Меняем цвет между желтым и оранжевым для лучшей видимости
-            System.out.println(alpha);
-            if (alpha > 0.5f) {
-                tempColor.set(1f, 1f, 0.5f, 1f); // Светло-желтый
-            } else {
-                tempColor.set(1f, 0.8f, 0.2f, 0.0f); // Оранжевый с прозрачностью
+            // Мерцание: переключение ON/OFF каждые 500 мс
+            final boolean visible = ((System.currentTimeMillis() / 500L) % 2L) == 0L;
+
+            if (visible) {
+                // Базовый размер
+                float scale = 0.75f;
+                font.getData().setScale(scale);
+
+                // Измеряем ширину
+                glyphLayout.setText(font, continueText);
+
+                // Если не влезает — уменьшаем масштаб пропорционально
+                if (glyphLayout.width > maxWidth) {
+                    scale = scale * (maxWidth / glyphLayout.width);
+                    font.getData().setScale(scale);
+                    glyphLayout.setText(font, continueText); // пересчитать после изменения масштаба
+                }
+
+                // Центрирование
+                final float x = centerX - glyphLayout.width / 2f;
+
+                // Цвет без дополнительных эффектов/теней
+                font.setColor(1f, 1f, 0.6f, 1f);
+                font.draw(batch, continueText, x, y);
             }
 
-            font.setColor(tempColor);
-            font.draw(batch, continueText, continueX, continueY);
-
-            // Дополнительно: рисуем тень для лучшей читаемости
-            font.setColor(0f, 0f, 0f, 0.5f);
-            font.draw(batch, continueText, continueX + 2, continueY - 2);
-
-            font.setColor(Color.WHITE);
-            font.getData().setScale(1.0f);
+            // Восстанавливаем состояние
+            font.getData().setScale(oldScaleX, oldScaleY);
+            font.setColor(oldColor);
         }
     }
 
