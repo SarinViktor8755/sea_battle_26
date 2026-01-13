@@ -8,6 +8,7 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
 import com.sea.battle.lite.service.AshParticleSystem;
+import com.sea.battle.lite.service.I18n;
 import com.sea.battle.lite.service.SoundManager;
 import com.sea.battle.lite.service.NetworkManager;
 
@@ -35,6 +36,7 @@ public class MainGame extends Game {
         viewport.apply();
 
         SoundManager.initialize();
+        I18n.init();
         setScreen(new MainMenuScreen(this));
 
         // Добавляем обработчик закрытия приложения

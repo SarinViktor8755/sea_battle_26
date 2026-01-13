@@ -31,4 +31,15 @@ public class PreferencesManager {
         getPrefs().clear();
         getPrefs().flush();
     }
+
+    private static final String KEY_LANG = "lang";
+
+    public static void saveLanguage(String lang) {
+        getPrefs().putString(KEY_LANG, lang);
+        getPrefs().flush();
+    }
+
+    public static String getLanguage() {
+        return getPrefs().getString(KEY_LANG, "en");
+    }
 }

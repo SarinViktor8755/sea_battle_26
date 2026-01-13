@@ -14,55 +14,66 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.TimeUtils;
 import com.sea.battle.lite.service.AshParticleSystem;
+import com.sea.battle.lite.service.I18n;
 import com.sea.battle.lite.service.SimpleButton;
 import com.sea.battle.lite.service.SoundManager;
 
 public class MainMenuScreen implements Screen, InputProcessor {
     private final MainGame game;
 
+    private final GlyphLayout layout = new GlyphLayout();
+    private final ShapeRenderer shapeRenderer = new ShapeRenderer();
+
     private BitmapFont font;
     private BitmapFont titleFont;
-    private GlyphLayout layout;
-    private ShapeRenderer shapeRenderer;
+
     private long lastHoverSoundTime;
 
-    // Кнопки
+    // UI
     private SimpleButton singlePlayerButton;
     private SimpleButton multiPlayerButton;
     private SimpleButton muteSoundButton;
+    private SimpleButton languageButton;
 
-    // Иконки для кнопок
+    // Icons
     private Texture singlePlayerIcon;
     private Texture multiPlayerIcon;
     private Texture muteIcon;
     private Texture unmuteIcon;
 
-    // Цвета кнопок
+    // Colors
     private final Color singlePlayerColor = new Color(0.2f, 0.4f, 0.8f, 0.95f);
-    private final Color multiplayerColor = new Color(0.8f, 0.4f, 0.1f, 0.95f);
+    private final Color multiplayerColor  = new Color(0.8f, 0.4f, 0.1f, 0.95f);
+    private final Color topButtonsColor   = new Color(0.10f, 0.10f, 0.12f, 0.90f);
+    private final Color topButtonsColor2  = new Color(0.12f, 0.12f, 0.18f, 0.90f);
 
-    // Для шейдера
+    // Title shader
     private ShaderProgram flagShader;
     private float shaderTime = 0f;
 
+    // Text scale
+    private static final float BUTTON_TEXT_SCALE = 1.5f;
+    private static final float LANG_TEXT_SCALE   = 1.2f;
+
+    // Language state
+    private boolean languageChanging = false;
+
     public MainMenuScreen(MainGame game) {
         this.game = game;
-        this.layout = new GlyphLayout();
-        this.shapeRenderer = new ShapeRenderer();
+
         AssetManager assets = game.getAssetManager();
         this.font = assets.getFont("normal");
         this.titleFont = assets.getFont("title");
 
         singlePlayerIcon = assets.getTexture("icon_single");
-        multiPlayerIcon = assets.getTexture("icon_multi");
+        multiPlayerIcon  = assets.getTexture("icon_multi");
 
-        // Загружаем иконки для кнопки MUTE используя константы AssetManager
-        muteIcon = assets.getTexture(AssetManager.MUTE); // Иконка выключенного звука
-        unmuteIcon = assets.getTexture(AssetManager.UNMUTE); // Иконка включенного звука
+        muteIcon   = assets.getTexture(AssetManager.MUTE);
+        unmuteIcon = assets.getTexture(AssetManager.UNMUTE);
 
         createButtons();
+        updateButtonTexts(); // Обновляем тексты сразу
 
-        // Загружаем шейдер
         ShaderProgram.pedantic = false;
         flagShader = new ShaderProgram(
             Gdx.files.internal("shaders/flag.vert"),
@@ -74,33 +85,90 @@ public class MainMenuScreen implements Screen, InputProcessor {
     }
 
     private void createButtons() {
-        float buttonWidth = MainGame.VIRTUAL_WIDTH * 0.8f;
-        float buttonHeight = 90;
-        float buttonSpacing = 20;
-        float bottomMargin = 80;
+        float buttonWidth   = MainGame.VIRTUAL_WIDTH * 0.8f;
+        float buttonHeight  = 90f;
+        float buttonSpacing = 20f;
+        float bottomMargin  = 80f;
 
-        // SINGLE PLAYER (центр)
+        // Создаем кнопки с временными текстами
         singlePlayerButton = new SimpleButton(
-            MainGame.VIRTUAL_WIDTH / 2 - buttonWidth / 2,
+            MainGame.VIRTUAL_WIDTH / 2f - buttonWidth / 2f,
             bottomMargin + buttonHeight + buttonSpacing,
-            buttonWidth, buttonHeight, "SINGLE PLAYER"
+            buttonWidth, buttonHeight,
+            "SINGLE PLAYER"
         );
 
-        // MULTIPLAYER (центр, ниже SINGLE PLAYER)
         multiPlayerButton = new SimpleButton(
-            MainGame.VIRTUAL_WIDTH / 2 - buttonWidth / 2,
+            MainGame.VIRTUAL_WIDTH / 2f - buttonWidth / 2f,
             bottomMargin,
-            buttonWidth, buttonHeight, "MULTIPLAYER"
+            buttonWidth, buttonHeight,
+            "MULTIPLAYER"
         );
 
-        // Квадратная кнопка MUTE 90x90 в правой части ВЫШЕ SINGLE PLAYER
-        float muteButtonSize = 60; // Квадрат 90x90
-        float margin = 50; // Отступ от края
+        float square = 60f;
+        float marginRight = 50f;
+        float yTop = bottomMargin + buttonHeight + buttonSpacing + 100f;
+
+        // MUTE справа
         muteSoundButton = new SimpleButton(
-            MainGame.VIRTUAL_WIDTH - muteButtonSize - margin, // Справа (от правого края)
-            bottomMargin + buttonHeight + buttonSpacing + 100, // ВЫШЕ SINGLE PLAYER (на 100px выше)
-            muteButtonSize, muteButtonSize, "" // Пустой текст, только иконка
+            MainGame.VIRTUAL_WIDTH - square - marginRight,
+            yTop,
+            square, square,
+            ""
         );
+
+        // LANGUAGE слева от MUTE
+        float spacing = 15f;
+        languageButton = new SimpleButton(
+            muteSoundButton.x - square - spacing,
+            yTop,
+            square, square,
+            I18n.lang().toUpperCase()
+        );
+    }
+
+    private void updateButtonTexts() {
+        // Получаем локализованные тексты
+        singlePlayerButton.text = I18n.t("menu.single");
+        multiPlayerButton.text  = I18n.t("menu.multiplayer");
+
+        // Обновляем язык на кнопке
+        languageButton.text = I18n.lang().toUpperCase();
+
+        // Логируем для отладки
+        System.out.println("Language updated to: " + I18n.lang());
+        System.out.println("Single player text: " + singlePlayerButton.text);
+        System.out.println("Multiplayer text: " + multiPlayerButton.text);
+    }
+
+    private void toggleLanguage() {
+        if (languageChanging) return;
+
+        languageChanging = true;
+
+        // Определяем следующий язык
+        String nextLang = "ru".equalsIgnoreCase(I18n.lang()) ? "en" : "ru";
+
+        // Проигрываем звук нажатия
+        SoundManager.playButtonClick();
+
+        // Меняем язык через I18n
+        I18n.setLanguage(nextLang);
+
+        // Обновляем тексты на кнопках
+        updateButtonTexts();
+
+        // Сбрасываем флаг после небольшой задержки
+        Gdx.app.postRunnable(() -> {
+            try {
+                Thread.sleep(100); // Небольшая задержка для плавности
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            languageChanging = false;
+        });
+
+        System.out.println("Language toggled to: " + I18n.lang());
     }
 
     @Override
@@ -108,6 +176,16 @@ public class MainMenuScreen implements Screen, InputProcessor {
         Gdx.input.setInputProcessor(this);
         SoundManager.playBackgroundMusic();
         lastHoverSoundTime = TimeUtils.millis();
+
+        // Убедимся, что тексты актуальны при показе экрана
+        updateButtonTexts();
+    }
+
+    @Override
+    public void hide() {
+        if (Gdx.input.getInputProcessor() == this) {
+            Gdx.input.setInputProcessor(null);
+        }
     }
 
     private Vector3 getTouchInVirtualCoords(float screenX, float screenY) {
@@ -117,35 +195,38 @@ public class MainMenuScreen implements Screen, InputProcessor {
 
     @Override
     public void render(float delta) {
-        // Обновление кнопок
+        // Обновляем состояние кнопок
         singlePlayerButton.update(delta);
         multiPlayerButton.update(delta);
         muteSoundButton.update(delta);
+        languageButton.update(delta);
 
-        // Clear screen
-        Gdx.gl.glClearColor(0.05f, 0.05f, 0.1f, 1);
+        // Очищаем экран
+        Gdx.gl.glClearColor(0.05f, 0.05f, 0.1f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
 
         game.getViewport().apply();
+
         SpriteBatch batch = game.getBatch();
         batch.setProjectionMatrix(game.getCamera().combined);
+
         batch.begin();
 
-        // Draw background
+        // Рисуем фон
         Texture background = game.getAssetManager().getTexture(AssetManager.BACKGROUND);
         if (background != null) {
             batch.draw(background, 0, 0, MainGame.VIRTUAL_WIDTH, MainGame.VIRTUAL_HEIGHT);
         }
 
-        // Частицы
+        // Рисуем частицы
         AshParticleSystem.render(batch);
 
-        // Draw title
+        // Рисуем заголовок
         drawTitle(batch);
 
         batch.end();
 
-        // Draw buttons
+        // Рисуем кнопки
         drawButtons();
 
         // Обновляем частицы
@@ -154,33 +235,47 @@ public class MainMenuScreen implements Screen, InputProcessor {
 
     private void drawTitle(SpriteBatch batch) {
         shaderTime += Gdx.graphics.getDeltaTime();
+
         Texture logoTex = game.getAssetManager().getTexture(AssetManager.TITLE_LOGO);
         if (logoTex == null) {
-            // fallback на текст
+            // Fallback текстом с локализацией
+            String title = I18n.t("menu.title");
+
+            // Сохраняем текущий масштаб
+            float oldScaleX = titleFont.getData().scaleX;
+            float oldScaleY = titleFont.getData().scaleY;
+
+            // Устанавливаем увеличенный масштаб
             titleFont.getData().setScale(3.0f);
+            layout.setText(titleFont, title);
+
+            float titleX = MainGame.VIRTUAL_WIDTH / 2f - layout.width / 2f;
+            float titleY = MainGame.VIRTUAL_HEIGHT - 100f;
+
+            // Тень заголовка
+            titleFont.setColor(0f, 0.3f, 0.5f, 0.7f);
+            titleFont.draw(batch, title, titleX + 3f, titleY - 3f);
+
+            // Основной текст заголовка
             titleFont.setColor(Color.CYAN);
-            layout.setText(titleFont, "SEA BATTLE");
-            float titleX = MainGame.VIRTUAL_WIDTH / 2 - layout.width / 2;
-            float titleY = MainGame.VIRTUAL_HEIGHT - 100;
-            titleFont.setColor(0, 0.3f, 0.5f, 0.7f);
-            titleFont.draw(batch, "SEA BATTLE", titleX + 3, titleY - 3);
-            titleFont.setColor(Color.CYAN);
-            titleFont.draw(batch, "SEA BATTLE", titleX, titleY);
-            titleFont.getData().setScale(2.5f);
+            titleFont.draw(batch, title, titleX, titleY);
+
+            // Восстанавливаем масштаб
+            titleFont.getData().setScale(oldScaleX, oldScaleY);
+            titleFont.setColor(Color.WHITE);
             return;
         }
 
-        // Параметры флага
+        // Рисуем логотип с шейдером
         float targetWidth = 400f;
         float scale = targetWidth / logoTex.getWidth();
-        float scaledWidth = logoTex.getWidth() * scale;
-        float scaledHeight = logoTex.getHeight() * scale;
+        float w = logoTex.getWidth() * scale;
+        float h = logoTex.getHeight() * scale;
 
-        float drawX = MainGame.VIRTUAL_WIDTH / 2f - scaledWidth / 2f;
-        float drawY = MainGame.VIRTUAL_HEIGHT - 100f - scaledHeight;
+        float drawX = MainGame.VIRTUAL_WIDTH / 2f - w / 2f;
+        float drawY = MainGame.VIRTUAL_HEIGHT - 100f - h;
 
-        // Применяем шейдер
-        if (flagShader.isCompiled()) {
+        if (flagShader != null && flagShader.isCompiled()) {
             batch.setShader(flagShader);
             flagShader.setUniformf("u_time", shaderTime);
             flagShader.setUniformf("u_amplitude", 7.0f);
@@ -190,366 +285,272 @@ public class MainMenuScreen implements Screen, InputProcessor {
             flagShader.setUniformi("u_texture", 0);
         }
 
-        batch.draw(logoTex, drawX, drawY, scaledWidth, scaledHeight);
-
-        // Возвращаем обычный шейдер
+        batch.draw(logoTex, drawX, drawY, w, h);
         batch.setShader(null);
     }
 
     private void drawButtons() {
+        shapeRenderer.setProjectionMatrix(game.getCamera().combined);
+
+        // Основные кнопки
+        drawEnhancedButton(singlePlayerButton, singlePlayerColor);
+        drawEnhancedButton(multiPlayerButton, multiplayerColor);
+
+        // Кнопка MUTE
+        Color muteBg = SoundManager.isMuted()
+            ? new Color(0.7f, 0.2f, 0.2f, 0.9f)
+            : new Color(0.2f, 0.6f, 0.2f, 0.9f);
+        drawEnhancedSquareButton(muteSoundButton, muteBg);
+
+        // Кнопка LANGUAGE
+        Color langBg = "ru".equalsIgnoreCase(I18n.lang())
+            ? new Color(0.45f, 0.25f, 0.75f, 0.9f)
+            : new Color(0.2f, 0.45f, 0.85f, 0.9f);
+        drawEnhancedSquareButton(languageButton, langBg);
+
+        // Иконки и текст
         SpriteBatch batch = game.getBatch();
-
-        // Рисуем тени для всех кнопок
-        drawButtonShadows();
-
-        // Рисуем фоны для всех кнопок
-        drawButtonBackgrounds();
-
+        batch.setProjectionMatrix(game.getCamera().combined);
         batch.begin();
 
-        // Рисуем основные кнопки с иконками и текстом
-        drawButtonIconsAndText(batch);
+        drawButtonIconAndText(batch, singlePlayerButton, singlePlayerIcon);
+        drawButtonIconAndText(batch, multiPlayerButton, multiPlayerIcon);
 
-        // Рисуем кнопку MUTE с иконкой
         drawMuteButton(batch);
+        drawLanguageButton(batch);
 
         batch.end();
     }
 
-    private void drawButtonShadows() {
-        shapeRenderer.setProjectionMatrix(game.getCamera().combined);
-        // Тень для каждой кнопки
-        drawShadow(singlePlayerButton);
-        drawShadow(multiPlayerButton);
-      //  drawShadow(muteSoundButton);  // Тень для кнопки MUTE
-    }
-
-    private void drawShadow(SimpleButton button) {
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
-        shapeRenderer.setColor(new Color(0, 0, 0, 0.3f));
-        shapeRenderer.rect(button.x + 6, button.y - 6, button.getScaledWidth(), button.getScaledHeight());
-        shapeRenderer.end();
-    }
-
-    private void drawButtonBackgrounds() {
-        shapeRenderer.setProjectionMatrix(game.getCamera().combined);
-
-        // MULTIPLAYER (самая нижняя)
-        drawEnhancedButton(multiPlayerButton, multiplayerColor);
-
-        // SINGLE PLAYER (посередине)
-        drawEnhancedButton(singlePlayerButton, singlePlayerColor);
-
-        // Кнопка MUTE - квадратная с закругленными углами
-        Color muteColor;
-        if (SoundManager.isMuted()) {
-            muteColor = new Color(0.7f, 0.2f, 0.2f, 0.9f);  // Красный при выключенном звуке
-        } else {
-            muteColor = new Color(0.2f, 0.6f, 0.2f, 0.9f);  // Зеленый при включенном звуке
-        }
-        drawEnhancedMuteButton(muteSoundButton, muteColor); // Используем квадратную версию
-    }
-
     private void drawEnhancedButton(SimpleButton button, Color baseColor) {
-        float actualX = button.x + button.getOffsetX();
-        float actualY = button.y + button.getOffsetY();
-        float actualWidth = button.getScaledWidth();
-        float actualHeight = button.getScaledHeight();
+        float x = button.x + button.getOffsetX();
+        float y = button.y + button.getOffsetY();
+        float w = button.getScaledWidth();
+        float h = button.getScaledHeight();
 
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
+        Color fill = baseColor.cpy();
         if (button.isPressed) {
-            shapeRenderer.setColor(baseColor.cpy().mul(0.7f, 0.7f, 0.7f, 1f));
+            fill.mul(0.75f, 0.75f, 0.75f, 1f);
         } else if (button.isHovered) {
-            float pulseAlpha = button.getPulseAlpha();
-            Color hoverColor = baseColor.cpy();
-            hoverColor.a = pulseAlpha;
-            shapeRenderer.setColor(hoverColor);
-        } else {
-            shapeRenderer.setColor(baseColor);
+            float a = button.getPulseAlpha();
+            fill.a = a;
         }
 
-        float radius = 12f;
-        shapeRenderer.rect(actualX + radius, actualY, actualWidth - 2 * radius, actualHeight);
-        shapeRenderer.rect(actualX, actualY + radius, actualWidth, actualHeight - 2 * radius);
-        shapeRenderer.circle(actualX + radius, actualY + radius, radius);
-        shapeRenderer.circle(actualX + actualWidth - radius, actualY + radius, radius);
-        shapeRenderer.circle(actualX + radius, actualY + actualHeight - radius, radius);
-        shapeRenderer.circle(actualX + actualWidth - radius, actualY + actualHeight - radius, radius);
+        float radius = 18f;
+
+        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
+        shapeRenderer.setColor(fill);
+
+        // Закругленный прямоугольник
+        shapeRenderer.rect(x + radius, y, w - 2 * radius, h);
+        shapeRenderer.rect(x, y + radius, w, h - 2 * radius);
+        shapeRenderer.circle(x + radius, y + radius, radius);
+        shapeRenderer.circle(x + w - radius, y + radius, radius);
+        shapeRenderer.circle(x + radius, y + h - radius, radius);
+        shapeRenderer.circle(x + w - radius, y + h - radius, radius);
         shapeRenderer.end();
 
+        // Тонкая обводка
         shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
-         Gdx.gl.glLineWidth(2);
-        if (button.isPressed) {
-            shapeRenderer.setColor(new Color(0, 1, 0, 0.8f));
-        } else if (button.isHovered) {
-            shapeRenderer.setColor(new Color(0, 0.8f, 1, 0.8f));
-        } else {
-            shapeRenderer.setColor(new Color(0, 0.6f, 1, 0.8f));
-        }
-        shapeRenderer.rect(actualX, actualY, actualWidth, actualHeight);
-
-        if (!button.isPressed) {
-            shapeRenderer.setColor(new Color(1, 1, 1, 0.2f));
-            shapeRenderer.rect(actualX + 1, actualY + 1, actualWidth - 2, actualHeight - 2);
-        }
+        shapeRenderer.setColor(1f, 1f, 1f, 0.35f);
+        shapeRenderer.rect(x + 1f, y + 1f, w - 2f, h - 2f);
         shapeRenderer.end();
-
-        Gdx.gl.glLineWidth(1);
-
-        if (button.isHovered && !button.isPressed) {
-            shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
-            shapeRenderer.setColor(new Color(1, 1, 1, 0.3f));
-            shapeRenderer.rect(actualX - 1, actualY - 1, actualWidth + 2, actualHeight + 2);
-            shapeRenderer.end();
-        }
     }
 
-    private void drawEnhancedMuteButton(SimpleButton button, Color baseColor) {
-        float actualX = button.x + button.getOffsetX();
-        float actualY = button.y + button.getOffsetY();
-        float actualWidth = button.getScaledWidth();
-        float actualHeight = button.getScaledHeight();
+    private void drawEnhancedSquareButton(SimpleButton button, Color baseColor) {
+        float x = button.x + button.getOffsetX();
+        float y = button.y + button.getOffsetY();
+        float w = button.getScaledWidth();
+        float h = button.getScaledHeight();
 
-        // Основной фон кнопки
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
+        Color fill = baseColor.cpy();
         if (button.isPressed) {
-            shapeRenderer.setColor(baseColor.cpy().mul(0.7f, 0.7f, 0.7f, 1f)); // Темнее при нажатии
+            fill.mul(0.75f, 0.75f, 0.75f, 1f);
         } else if (button.isHovered) {
-            float pulseAlpha = button.getPulseAlpha();
-            Color hoverColor = baseColor.cpy();
-            hoverColor.a = pulseAlpha;
-            shapeRenderer.setColor(hoverColor); // Пульсация при наведении
-        } else {
-            shapeRenderer.setColor(baseColor); // Стандартный цвет
+            float a = button.getPulseAlpha();
+            fill.a = a;
         }
 
-        // Рисуем квадрат с закругленными углами
         float radius = 15f;
-        shapeRenderer.rect(actualX + radius, actualY, actualWidth - 2 * radius, actualHeight);
-        shapeRenderer.rect(actualX, actualY + radius, actualWidth, actualHeight - 2 * radius);
-        shapeRenderer.circle(actualX + radius, actualY + radius, radius);
-        shapeRenderer.circle(actualX + actualWidth - radius, actualY + radius, radius);
-        shapeRenderer.circle(actualX + radius, actualY + actualHeight - radius, radius);
-        shapeRenderer.circle(actualX + actualWidth - radius, actualY + actualHeight - radius, radius);
+
+        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
+        shapeRenderer.setColor(fill);
+
+        shapeRenderer.rect(x + radius, y, w - 2 * radius, h);
+        shapeRenderer.rect(x, y + radius, w, h - 2 * radius);
+        shapeRenderer.circle(x + radius, y + radius, radius);
+        shapeRenderer.circle(x + w - radius, y + radius, radius);
+        shapeRenderer.circle(x + radius, y + h - radius, radius);
+        shapeRenderer.circle(x + w - radius, y + h - radius, radius);
+
         shapeRenderer.end();
-
-        // УБРАНА ОБВОДКА КНОПКИ MUTE - удален белый контур
     }
 
-    private void drawButtonIconsAndText(SpriteBatch batch) {
-        drawButtonWithIcon(batch, singlePlayerButton, singlePlayerIcon, new Color(0.8f, 0.9f, 1, 1));
-        drawButtonWithIcon(batch, multiPlayerButton, multiPlayerIcon, new Color(1, 0.9f, 0.8f, 1));
-    }
+    private void drawButtonIconAndText(SpriteBatch batch, SimpleButton button, Texture icon) {
+        float x = button.x + button.getOffsetX();
+        float y = button.y + button.getOffsetY();
+        float w = button.getScaledWidth();
+        float h = button.getScaledHeight();
 
-    private void drawButtonWithIcon(SpriteBatch batch, SimpleButton button, Texture icon, Color hoverTextColor) {
-        float actualX = button.x + button.getOffsetX();
-        float actualY = button.y + button.getOffsetY();
-        float actualWidth = button.getScaledWidth();
-        float actualHeight = button.getScaledHeight();
+        float padding = 18f;
+
+        // Область иконки
+        float iconSize = h * 0.55f;
+        float iconX = x + padding;
+        float iconY = y + (h - iconSize) / 2f;
 
         if (icon != null) {
-            float iconSize = actualHeight * 0.6f;
-            float iconX = actualX + 25;
-            float iconY = actualY + (actualHeight - iconSize) / 2;
-
-            batch.setColor(0, 0, 0, 0.5f);
-            batch.draw(icon, iconX + 2, iconY - 2, iconSize, iconSize);
             batch.setColor(Color.WHITE);
             batch.draw(icon, iconX, iconY, iconSize, iconSize);
         }
 
-        //font.getData().setScale(1.8f);
-        font.setColor(0, 0, 0, 0.7f);
-        layout.setText(font, button.text);
-        float textX = actualX + (actualWidth - layout.width) / 2;
-        float textY = actualY + (actualHeight + layout.height) / 2;
-        if (icon != null) textX += 15;
-        font.draw(batch, button.text, textX + 2, textY - 2);
+        // Область текста (после иконки)
+        float textAreaX = iconX + iconSize + padding;
+        float textAreaW = x + w - padding - textAreaX;
 
-        if (button.isPressed) {
-            font.setColor(Color.GREEN);
-        } else if (button.isHovered) {
-            font.setColor(hoverTextColor);
-        } else {
-            font.setColor(Color.WHITE);
+        String text = (button.text == null) ? "" : button.text;
+
+        // Сохраняем текущий масштаб шрифта
+        float oldX = font.getData().scaleX;
+        float oldY = font.getData().scaleY;
+
+        // Подбираем масштаб, чтобы текст поместился
+        float scale = fitScale(font, text, BUTTON_TEXT_SCALE, textAreaW);
+        font.getData().setScale(scale);
+
+        layout.setText(font, text);
+        float textX = textAreaX + (textAreaW - layout.width) / 2f;
+        float textY = y + (h + layout.height) / 2f;
+
+        // Тень текста
+        font.setColor(0f, 0f, 0f, 0.35f);
+        font.draw(batch, text, textX + 2f, textY - 2f);
+
+        // Основной текст
+        font.setColor(Color.WHITE);
+        font.draw(batch, text, textX, textY);
+
+        // Восстанавливаем масштаб
+        font.getData().setScale(oldX, oldY);
+        font.setColor(Color.WHITE);
+    }
+
+    private float fitScale(BitmapFont f, String text, float desiredScale, float maxWidth) {
+        float oldX = f.getData().scaleX;
+        float oldY = f.getData().scaleY;
+
+        f.getData().setScale(desiredScale);
+        layout.setText(f, text);
+
+        float scale = desiredScale;
+        if (layout.width > maxWidth && layout.width > 0.0001f) {
+            scale = desiredScale * (maxWidth / layout.width);
         }
-        font.draw(batch, button.text, textX, textY);
-     //   font.getData().setScale(1.5f);
+
+        f.getData().setScale(oldX, oldY);
+        return scale;
     }
 
     private void drawMuteButton(SpriteBatch batch) {
-        float actualX = muteSoundButton.x + muteSoundButton.getOffsetX();
-        float actualY = muteSoundButton.y + muteSoundButton.getOffsetY();
-        float actualWidth = muteSoundButton.getScaledWidth();
-        float actualHeight = muteSoundButton.getScaledHeight();
-        float centerX = actualX + actualWidth / 2;
-        float centerY = actualY + actualHeight / 2;
+        float x = muteSoundButton.x + muteSoundButton.getOffsetX();
+        float y = muteSoundButton.y + muteSoundButton.getOffsetY();
+        float w = muteSoundButton.getScaledWidth();
+        float h = muteSoundButton.getScaledHeight();
 
-        // Выбираем правильную иконку в зависимости от состояния
+        float cx = x + w / 2f;
+        float cy = y + h / 2f;
+
         Texture currentIcon = SoundManager.isMuted() ? muteIcon : unmuteIcon;
 
         if (currentIcon != null) {
-            // Размер иконки (70% от размера кнопки)
-            float iconSize = actualWidth * 0.7f;
-            float iconX = centerX - iconSize / 2;
-            float iconY = centerY - iconSize / 2;
+            float iconSize = w * 0.70f;
+            float iconX = cx - iconSize / 2f;
+            float iconY = cy - iconSize / 2f;
 
-            // Тень иконки
-            batch.setColor(0, 0, 0, 0.5f);
-            batch.draw(currentIcon, iconX + 2, iconY - 2, iconSize, iconSize);
-
-            // Основная иконка с цветом в зависимости от состояния
-            if (muteSoundButton.isPressed) {
-                batch.setColor(Color.YELLOW);
-            } else if (muteSoundButton.isHovered) {
-                batch.setColor(new Color(1, 1, 1, 0.9f));
-            } else if (SoundManager.isMuted()) {
-                // Красноватый при выключенном звуке
-                batch.setColor(new Color(1f, 0.6f, 0.6f, 1f));
+            if (SoundManager.isMuted()) {
+                batch.setColor(1f, 0.6f, 0.6f, 1f);
             } else {
-                // Зеленоватый при включенном звуке
-                batch.setColor(new Color(0.6f, 1f, 0.6f, 1f));
+                batch.setColor(0.6f, 1f, 0.6f, 1f);
             }
+
             batch.draw(currentIcon, iconX, iconY, iconSize, iconSize);
-        } else {
-            // Если иконки не загрузились, рисуем символ
-            drawMuteFallback(batch, centerX, centerY);
+            batch.setColor(Color.WHITE);
+            return;
         }
 
-        // Сбрасываем цвет для остальной отрисовки
-        batch.setColor(Color.WHITE);
+        // Fallback: рисуем "X" / "♪"
+        float oldX = font.getData().scaleX;
+        float oldY = font.getData().scaleY;
+
+        font.getData().setScale(1.2f);
+        String t = SoundManager.isMuted() ? "M" : "S";
+        layout.setText(font, t);
+
+        float tx = cx - layout.width / 2f;
+        float ty = cy + layout.height / 2f;
+
+        font.setColor(Color.WHITE);
+        font.draw(batch, t, tx, ty);
+
+        font.getData().setScale(oldX, oldY);
     }
 
-    // Заглушка если иконки не загрузились
-    private void drawMuteFallback(SpriteBatch batch, float centerX, float centerY) {
-        // Рисуем символ вместо иконки
-        String muteSymbol = SoundManager.isMuted() ? "✗" : "✓";
-        font.getData().setScale(3.0f); // Большой символ
+    private void drawLanguageButton(SpriteBatch batch) {
+        float x = languageButton.x + languageButton.getOffsetX();
+        float y = languageButton.y + languageButton.getOffsetY();
+        float w = languageButton.getScaledWidth();
+        float h = languageButton.getScaledHeight();
 
-        // Тень символа
-        font.setColor(0, 0, 0, 0.7f);
-        layout.setText(font, muteSymbol);
-        float textX = centerX - layout.width / 2;
-        float textY = centerY + layout.height / 2;
-        font.draw(batch, muteSymbol, textX + 2, textY - 2);
+        String t = (languageButton.text == null) ? "" : languageButton.text;
 
-        // Основной символ
-        if (muteSoundButton.isPressed) {
-            font.setColor(Color.YELLOW);
-        } else if (muteSoundButton.isHovered) {
-            font.setColor(Color.WHITE);
-        } else if (SoundManager.isMuted()) {
-            font.setColor(new Color(1f, 0.5f, 0.5f, 1f)); // Красный
-        } else {
-            font.setColor(new Color(0.5f, 1f, 0.5f, 1f)); // Зеленый
-        }
-        font.draw(batch, muteSymbol, textX, textY);
+        float oldX = font.getData().scaleX;
+        float oldY = font.getData().scaleY;
 
-        font.getData().setScale(1.5f); // Возвращаем стандартный размер
+        float scale = fitScale(font, t, LANG_TEXT_SCALE, w * 0.9f);
+        font.getData().setScale(scale);
+
+        layout.setText(font, t);
+        float tx = x + (w - layout.width) / 2f;
+        float ty = y + (h + layout.height) / 2f;
+
+        font.setColor(Color.WHITE);
+        font.draw(batch, t, tx, ty);
+
+        font.getData().setScale(oldX, oldY);
+        font.setColor(Color.WHITE);
     }
 
-    @Override
-    public void resize(int width, int height) {
-        game.getViewport().update(width, height, true);
-    }
-
-    @Override
-    public void pause() {}
-
-    @Override
-    public void resume() {
-        Gdx.input.setInputProcessor(this);
-    }
-
-    @Override
-    public void hide() {
-        Gdx.input.setInputProcessor(null);
-    }
-
-    @Override
-    public void dispose() {
-        shapeRenderer.dispose();
-        if (shapeRenderer != null) {
-            shapeRenderer.dispose();
-            shapeRenderer = null;
-        }
-        if (flagShader != null) {
-            flagShader.dispose();
-            flagShader = null;
-        }
-    }
-
-    // Input processor methods
-    @Override
-    public boolean keyDown(int keycode) { return false; }
-    @Override
-    public boolean keyUp(int keycode) { return false; }
-    @Override
-    public boolean keyTyped(char character) { return false; }
-
-    @Override
-    public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
-        singlePlayerButton.isPressed = false;
-        multiPlayerButton.isPressed = false;
-        muteSoundButton.isPressed = false;
-        singlePlayerButton.isHovered = false;
-        multiPlayerButton.isHovered = false;
-        muteSoundButton.isHovered = false;
-        return false;
-    }
-
-    @Override
-    public boolean mouseMoved(int screenX, int screenY) {
-        if (Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.Desktop) {
-            Vector3 virtualPos = getTouchInVirtualCoords(screenX, screenY);
-            boolean wasHoveredSP = singlePlayerButton.isHovered;
-            boolean wasHoveredMP = multiPlayerButton.isHovered;
-            boolean wasHoveredMute = muteSoundButton.isHovered;
-
-            singlePlayerButton.isHovered = singlePlayerButton.contains(virtualPos.x, virtualPos.y);
-            multiPlayerButton.isHovered = multiPlayerButton.contains(virtualPos.x, virtualPos.y);
-            muteSoundButton.isHovered = muteSoundButton.contains(virtualPos.x, virtualPos.y);
-
-            long currentTime = TimeUtils.millis();
-            if ((singlePlayerButton.isHovered && !wasHoveredSP) ||
-                (multiPlayerButton.isHovered && !wasHoveredMP) ||
-                (muteSoundButton.isHovered && !wasHoveredMute)) {
-                if (currentTime - lastHoverSoundTime > 200) {
-                    lastHoverSoundTime = currentTime;
-                }
-            }
-        }
-        return false;
-    }
-
-    @Override
-    public boolean scrolled(float amountX, float amountY) { return false; }
+    // ===== Input обработка =====
 
     @Override
     public boolean touchDown(int screenX, int screenY, int pointer, int button) {
         if (pointer > 0) return false;
-        Vector3 virtualPos = getTouchInVirtualCoords(screenX, screenY);
-        if (virtualPos.x < 0 || virtualPos.y < 0 ||
-            virtualPos.x > MainGame.VIRTUAL_WIDTH || virtualPos.y > MainGame.VIRTUAL_HEIGHT) {
-            return false;
-        }
 
-        if (singlePlayerButton.contains(virtualPos.x, virtualPos.y)) {
+        Vector3 v = getTouchInVirtualCoords(screenX, screenY);
+        if (v.x < 0 || v.y < 0 || v.x > MainGame.VIRTUAL_WIDTH || v.y > MainGame.VIRTUAL_HEIGHT) return false;
+
+        if (singlePlayerButton.contains(v.x, v.y)) {
             singlePlayerButton.isPressed = true;
             singlePlayerButton.isHovered = true;
             SoundManager.playButtonClick();
             return true;
         }
-        if (multiPlayerButton.contains(virtualPos.x, virtualPos.y)) {
+        if (multiPlayerButton.contains(v.x, v.y)) {
             multiPlayerButton.isPressed = true;
             multiPlayerButton.isHovered = true;
             SoundManager.playButtonClick();
             return true;
         }
-        if (muteSoundButton.contains(virtualPos.x, virtualPos.y)) {
+        if (muteSoundButton.contains(v.x, v.y)) {
             muteSoundButton.isPressed = true;
             muteSoundButton.isHovered = true;
-            SoundManager.playButtonClick();  // Проигрываем звук клика перед возможным отключением
+            SoundManager.playButtonClick();
+            return true;
+        }
+        if (languageButton.contains(v.x, v.y)) {
+            languageButton.isPressed = true;
+            languageButton.isHovered = true;
+            SoundManager.playButtonClick();
             return true;
         }
         return false;
@@ -559,61 +560,124 @@ public class MainMenuScreen implements Screen, InputProcessor {
     public boolean touchUp(int screenX, int screenY, int pointer, int button) {
         if (pointer > 0) return false;
 
-        boolean spWasPressed = singlePlayerButton.isPressed;
-        boolean mpWasPressed = multiPlayerButton.isPressed;
-        boolean muteWasPressed = muteSoundButton.isPressed;
+        boolean sp = singlePlayerButton.isPressed;
+        boolean mp = multiPlayerButton.isPressed;
+        boolean mu = muteSoundButton.isPressed;
+        boolean la = languageButton.isPressed;
 
         singlePlayerButton.isPressed = false;
         multiPlayerButton.isPressed = false;
         muteSoundButton.isPressed = false;
+        languageButton.isPressed = false;
 
-        if (spWasPressed || mpWasPressed || muteWasPressed) {
-            Vector3 virtualPos = getTouchInVirtualCoords(screenX, screenY);
-            if (virtualPos.x < 0 || virtualPos.y < 0 ||
-                virtualPos.x > MainGame.VIRTUAL_WIDTH || virtualPos.y > MainGame.VIRTUAL_HEIGHT) {
-                singlePlayerButton.isHovered = false;
-                multiPlayerButton.isHovered = false;
-                muteSoundButton.isHovered = false;
-                return true;
-            }
+        Vector3 v = getTouchInVirtualCoords(screenX, screenY);
+        boolean inside = !(v.x < 0 || v.y < 0 || v.x > MainGame.VIRTUAL_WIDTH || v.y > MainGame.VIRTUAL_HEIGHT);
 
-            if (spWasPressed && singlePlayerButton.contains(virtualPos.x, virtualPos.y)) {
-                game.setScreen(new ShipPlacementScreen(game));
-                return true;
-            }
-            if (mpWasPressed && multiPlayerButton.contains(virtualPos.x, virtualPos.y)) {
-                game.setScreen(new MultiplayerScreen(game));
-                return true;
-            }
-            if (muteWasPressed && muteSoundButton.contains(virtualPos.x, virtualPos.y)) {
-                SoundManager.toggleMute();  // Переключаем режим Mute
-                return true;
-            }
+        if (!inside) {
+            singlePlayerButton.isHovered = false;
+            multiPlayerButton.isHovered = false;
+            muteSoundButton.isHovered = false;
+            languageButton.isHovered = false;
+            return false;
+        }
+
+        if (sp && singlePlayerButton.contains(v.x, v.y)) {
+            game.setScreenWithTransition(new ShipPlacementScreen(game));
+            return true;
+        }
+        if (mp && multiPlayerButton.contains(v.x, v.y)) {
+            game.setScreenWithTransition(new MultiplayerScreen(game));
+            return true;
+        }
+        if (mu && muteSoundButton.contains(v.x, v.y)) {
+            SoundManager.toggleMute();
+            return true;
+        }
+        if (la && languageButton.contains(v.x, v.y)) {
+            toggleLanguage();
+            return true;
         }
 
         singlePlayerButton.isHovered = false;
         multiPlayerButton.isHovered = false;
         muteSoundButton.isHovered = false;
+        languageButton.isHovered = false;
+        return false;
+    }
+
+    @Override
+    public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
         return false;
     }
 
     @Override
     public boolean touchDragged(int screenX, int screenY, int pointer) {
-        if (pointer == 0) {
-            Vector3 virtualPos = getTouchInVirtualCoords(screenX, screenY);
-            singlePlayerButton.isHovered = singlePlayerButton.contains(virtualPos.x, virtualPos.y);
-            multiPlayerButton.isHovered = multiPlayerButton.contains(virtualPos.x, virtualPos.y);
-            muteSoundButton.isHovered = muteSoundButton.contains(virtualPos.x, virtualPos.y);
+        Vector3 v = getTouchInVirtualCoords(screenX, screenY);
 
-            if (singlePlayerButton.isPressed && !singlePlayerButton.isHovered)
-                singlePlayerButton.isHovered = false;
-            if (multiPlayerButton.isPressed && !multiPlayerButton.isHovered)
-                multiPlayerButton.isHovered = false;
-            if (muteSoundButton.isPressed && !muteSoundButton.isHovered)
-                muteSoundButton.isHovered = false;
+        // Обновляем hover при перетаскивании
+        if (singlePlayerButton.isPressed) singlePlayerButton.isHovered = singlePlayerButton.contains(v.x, v.y);
+        if (multiPlayerButton.isPressed)  multiPlayerButton.isHovered  = multiPlayerButton.contains(v.x, v.y);
+        if (muteSoundButton.isPressed)   muteSoundButton.isHovered   = muteSoundButton.contains(v.x, v.y);
+        if (languageButton.isPressed)    languageButton.isHovered    = languageButton.contains(v.x, v.y);
+
+        return false;
+    }
+
+    @Override
+    public boolean mouseMoved(int screenX, int screenY) {
+        if (Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.Desktop) {
+            Vector3 v = getTouchInVirtualCoords(screenX, screenY);
+
+            boolean wasSP = singlePlayerButton.isHovered;
+            boolean wasMP = multiPlayerButton.isHovered;
+            boolean wasMU = muteSoundButton.isHovered;
+            boolean wasLA = languageButton.isHovered;
+
+            singlePlayerButton.isHovered = singlePlayerButton.contains(v.x, v.y);
+            multiPlayerButton.isHovered  = multiPlayerButton.contains(v.x, v.y);
+            muteSoundButton.isHovered    = muteSoundButton.contains(v.x, v.y);
+            languageButton.isHovered     = languageButton.contains(v.x, v.y);
+
+            long now = TimeUtils.millis();
+            if ((singlePlayerButton.isHovered && !wasSP) ||
+                (multiPlayerButton.isHovered && !wasMP) ||
+                (muteSoundButton.isHovered && !wasMU) ||
+                (languageButton.isHovered && !wasLA)) {
+                if (now - lastHoverSoundTime > 200) {
+                    lastHoverSoundTime = now;
+                    // Можно добавить звук наведения
+                }
+            }
         }
         return false;
     }
 
+    @Override public boolean keyDown(int keycode) { return false; }
+    @Override public boolean keyUp(int keycode) { return false; }
+    @Override public boolean keyTyped(char character) { return false; }
+    @Override public boolean scrolled(float amountX, float amountY) { return false; }
 
+    @Override
+    public void resize(int width, int height) {
+        // FitViewport обновляется в MainGame.resize()
+    }
+
+    @Override
+    public void pause() {}
+
+    @Override
+    public void resume() {}
+
+    @Override
+    public void dispose() {
+        if (flagShader != null) {
+            flagShader.dispose();
+            flagShader = null;
+        }
+        shapeRenderer.dispose();
+
+        if (Gdx.input.getInputProcessor() == this) {
+            Gdx.input.setInputProcessor(null);
+        }
+    }
 }

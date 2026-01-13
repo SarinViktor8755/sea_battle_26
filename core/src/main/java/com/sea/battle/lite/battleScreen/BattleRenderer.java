@@ -13,6 +13,7 @@ import com.sea.battle.lite.MainGame;
 import com.sea.battle.lite.playing_field.CELL_TYPE;
 import com.sea.battle.lite.playing_field.Cell;
 import com.sea.battle.lite.playing_field.Field;
+import com.sea.battle.lite.service.I18n;
 
 public class BattleRenderer {
 
@@ -184,18 +185,19 @@ public class BattleRenderer {
 
     private void drawStatisticsScreen(SpriteBatch batch, GameStatistics stats, boolean playerWon) {
         // Полупрозрачный темный фон
-        batch.setColor(0, 0, 0, 0.85f);
+        batch.setColor(0, 0, 0, 0.95f);
         batch.draw(assetManager.getTexture(AssetManager.OPEN_FREE),
             VIRTUAL_WIDTH / 2 - 220,
-            VIRTUAL_HEIGHT / 2 - 320,  // увеличил высоту для дополнительных данных
-            440, 650);  // увеличил высоту
+            VIRTUAL_HEIGHT / 2 - 320,
+            440, 650);
         batch.setColor(Color.WHITE);
 
         // КРУПНЫЙ СЧЕТ МАТЧА
         if (largeFont != null) {
             largeFont.setColor(playerWon ? Color.GREEN : Color.RED);
-            largeFont.getData().setScale(3.0f);  // Увеличил размер
-            String matchScore = battleScreen.getPlayerScore() + " : " + battleScreen.getOpponentScore();
+            largeFont.getData().setScale(1.0f);
+            String matchScore = String.format(I18n.t("stats.final_score"),
+                battleScreen.getPlayerScore(), battleScreen.getOpponentScore());
             glyphLayout.setText(largeFont, matchScore);
             float scoreX = VIRTUAL_WIDTH / 2 - glyphLayout.width / 2;
             float scoreY = VIRTUAL_HEIGHT / 2 + 280;
@@ -203,11 +205,11 @@ public class BattleRenderer {
             largeFont.getData().setScale(1.0f);
         }
 
-        // Заголовок
+        // Заголовок победы/поражения
         if (largeFont != null) {
             largeFont.setColor(playerWon ? Color.GREEN : Color.RED);
             largeFont.getData().setScale(2.0f);
-            String title = playerWon ? "VICTORY!" : "DEFEAT";
+            String title = playerWon ? I18n.t("battle.result.victory_ex") : I18n.t("battle.result.defeat_ex");
             glyphLayout.setText(largeFont, title);
             float titleX = VIRTUAL_WIDTH / 2 - glyphLayout.width / 2;
             float titleY = VIRTUAL_HEIGHT / 2 + 230;
@@ -215,11 +217,11 @@ public class BattleRenderer {
             largeFont.getData().setScale(1.0f);
         }
 
-        // Статистика игрока
+        // === СТАТИСТИКА ИГРОКА ===
         if (font != null) {
             font.setColor(Color.CYAN);
             font.getData().setScale(1.5f);
-            String playerTitle = "YOUR STATISTICS";
+            String playerTitle = I18n.t("stats.your_title");
             glyphLayout.setText(font, playerTitle);
             float playerTitleX = VIRTUAL_WIDTH / 2 - glyphLayout.width / 2;
             float playerTitleY = VIRTUAL_HEIGHT / 2 + 180;
@@ -232,52 +234,53 @@ public class BattleRenderer {
             float lineHeight = 28;
 
             // Выстрелы
-            String shots = String.format("Shots: %d", stats.getPlayerShots());
+            String shots = String.format(I18n.t("stats.shots"), stats.getPlayerShots());
             font.draw(batch, shots, VIRTUAL_WIDTH / 2 - 180, startY);
 
             // Попадания
-            String hits = String.format("Hits: %d", stats.getPlayerHits());
+            String hits = String.format(I18n.t("stats.hits"), stats.getPlayerHits());
             font.draw(batch, hits, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight);
 
             // Промахи
-            String misses = String.format("Misses: %d", stats.getPlayerMisses());
+            String misses = String.format(I18n.t("stats.misses"), stats.getPlayerMisses());
             font.draw(batch, misses, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight * 2);
 
             // Точность
-            String accuracy = String.format("Accuracy: %.1f%%", stats.getPlayerAccuracy() * 100);
-            font.setColor(stats.getPlayerAccuracy() > 0.5f ? Color.GREEN :
-                stats.getPlayerAccuracy() > 0.3f ? Color.YELLOW : Color.RED);
+            float playerAccuracy = stats.getPlayerAccuracy() * 100;
+            String accuracy = String.format(I18n.t("stats.accuracy"), playerAccuracy);
+            font.setColor(playerAccuracy > 50f ? Color.GREEN :
+                playerAccuracy > 30f ? Color.YELLOW : Color.RED);
             font.draw(batch, accuracy, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight * 3);
 
             // Подбитые клетки противника
             font.setColor(Color.WHITE);
-            String cellsHit = String.format("Cells hit: %d", stats.getOpponentCellsHit());
+            String cellsHit = String.format(I18n.t("stats.cells_hit"), stats.getOpponentCellsHit());
             font.draw(batch, cellsHit, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight * 4);
 
             // Уничтоженные корабли противника
             int[] playerShipStats = stats.getPlayerShipStats();
             int totalDestroyed = playerShipStats[0] + playerShipStats[1] + playerShipStats[2] + playerShipStats[3];
-            String shipsDestroyed = String.format("Ships destroyed: %d/10", totalDestroyed);
+            String shipsDestroyed = String.format(I18n.t("stats.cells_hit"), totalDestroyed);
             font.setColor(totalDestroyed >= 7 ? Color.GREEN :
                 totalDestroyed >= 5 ? Color.YELLOW : Color.RED);
             font.draw(batch, shipsDestroyed, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight * 5);
 
             // Детали по типам кораблей
-            font.getData().setScale(1.0f);
-            font.setColor(Color.LIGHT_GRAY);
-            String shipDetails = String.format("4-cell: %d | 3-cell: %d | 2-cell: %d | 1-cell: %d",
-                playerShipStats[3], playerShipStats[2], playerShipStats[1], playerShipStats[0]);
-            font.draw(batch, shipDetails, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight * 6);
+//            font.getData().setScale(1.0f);
+//            font.setColor(Color.LIGHT_GRAY);
+//            String shipDetails = String.format(I18n.t("stats.ship_counts"),
+//                playerShipStats[3], playerShipStats[2], playerShipStats[1], playerShipStats[0]);
+//            font.draw(batch, shipDetails, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight * 6);
         }
 
-        // Статистика противника
+        // === СТАТИСТИКА ПРОТИВНИКА ===
         if (font != null) {
             font.setColor(Color.ORANGE);
             font.getData().setScale(1.5f);
-            String opponentTitle = "OPPONENT STATISTICS";
+            String opponentTitle = I18n.t("stats.opponent_title");
             glyphLayout.setText(font, opponentTitle);
             float opponentTitleX = VIRTUAL_WIDTH / 2 - glyphLayout.width / 2;
-            float opponentTitleY = VIRTUAL_HEIGHT / 2 - 40;
+            float opponentTitleY = VIRTUAL_HEIGHT / 2 - 60;
             font.draw(batch, opponentTitle, opponentTitleX, opponentTitleY);
 
             font.getData().setScale(1.2f);
@@ -287,49 +290,50 @@ public class BattleRenderer {
             float lineHeight = 28;
 
             // Выстрелы AI
-            String shots = String.format("Shots: %d", stats.getOpponentShots());
+            String shots = String.format(I18n.t("stats.shots"), stats.getOpponentShots());
             font.draw(batch, shots, VIRTUAL_WIDTH / 2 - 180, startY);
 
             // Попадания AI
-            String hits = String.format("Hits: %d", stats.getOpponentHits());
+            String hits = String.format(I18n.t("stats.hits"), stats.getOpponentHits());
             font.draw(batch, hits, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight);
 
             // Промахи AI
-            String misses = String.format("Misses: %d", stats.getOpponentMisses());
+            String misses = String.format(I18n.t("stats.misses"), stats.getOpponentMisses());
             font.draw(batch, misses, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight * 2);
 
             // Точность AI
-            String accuracy = String.format("Accuracy: %.1f%%", stats.getOpponentAccuracy() * 100);
-            font.setColor(stats.getOpponentAccuracy() > 0.5f ? Color.GREEN :
-                stats.getOpponentAccuracy() > 0.3f ? Color.YELLOW : Color.RED);
+            float opponentAccuracy = stats.getOpponentAccuracy() * 100;
+            String accuracy = String.format(I18n.t("stats.accuracy"), opponentAccuracy);
+            font.setColor(opponentAccuracy > 50f ? Color.GREEN :
+                opponentAccuracy > 30f ? Color.YELLOW : Color.RED);
             font.draw(batch, accuracy, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight * 3);
 
             // Подбитые клетки игрока
             font.setColor(Color.WHITE);
-            String cellsHit = String.format("Your cells hit: %d", stats.getPlayerCellsHit());
+            String cellsHit = String.format(I18n.t("stats.your_cells_hit"), stats.getPlayerCellsHit());
             font.draw(batch, cellsHit, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight * 4);
 
             // Уничтоженные корабли игрока
             int[] opponentShipStats = stats.getOpponentShipStats();
             int totalLost = opponentShipStats[0] + opponentShipStats[1] + opponentShipStats[2] + opponentShipStats[3];
-            String shipsLost = String.format("Your ships lost: %d/10", totalLost);
+            String shipsLost = String.format(I18n.t("stats.cells_hit"), totalLost);
             font.setColor(totalLost >= 7 ? Color.RED :
                 totalLost >= 5 ? Color.ORANGE : Color.YELLOW);
             font.draw(batch, shipsLost, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight * 5);
 
-            // Детали по типам кораблей
-            font.getData().setScale(1.0f);
-            font.setColor(Color.LIGHT_GRAY);
-            String shipDetails = String.format("4-cell: %d | 3-cell: %d | 2-cell: %d | 1-cell: %d",
-                opponentShipStats[3], opponentShipStats[2], opponentShipStats[1], opponentShipStats[0]);
-            font.draw(batch, shipDetails, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight * 6);
+//            // Детали по типам кораблей
+//            font.getData().setScale(1.0f);
+//            font.setColor(Color.LIGHT_GRAY);
+//            String shipDetails = String.format(I18n.t("stats.ship_counts"),
+//                opponentShipStats[3], opponentShipStats[2], opponentShipStats[1], opponentShipStats[0]);
+//            font.draw(batch, shipDetails, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight * 6);
         }
 
         // Подсказка для продолжения
         if (font != null) {
-            font.getData().setScale(1.3f);
+            font.getData().setScale(0.9f);
             font.setColor(Color.YELLOW);
-            String continueText = "Tap anywhere to continue";
+            String continueText = I18n.t("battle.tap_continue_lower");
             glyphLayout.setText(font, continueText);
             float continueX = VIRTUAL_WIDTH / 2 - glyphLayout.width / 2;
             float continueY = VIRTUAL_HEIGHT / 2 - 300;
@@ -343,7 +347,7 @@ public class BattleRenderer {
             font.setColor(tempColor);
             font.draw(batch, continueText, continueX, continueY);
             font.setColor(Color.WHITE);
-            font.getData().setScale(1.0f);
+            font.getData().setScale(.2f);
         }
     }
 

@@ -5,7 +5,6 @@ import com.badlogic.gdx.InputMultiplexer;
 import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
@@ -33,6 +32,7 @@ import com.sea.battle.lite.playing_field.CELL_TYPE;
 import com.sea.battle.lite.playing_field.Cell;
 import com.sea.battle.lite.playing_field.Field;
 import com.sea.battle.lite.playing_field.Ship;
+import com.sea.battle.lite.service.I18n;
 import com.sea.battle.lite.service.SoundManager;
 
 import java.util.ArrayList;
@@ -73,7 +73,7 @@ public class BattleScreen implements Screen {
     private boolean defeatSoundPlayed = false;
 
     // Viewport
-    private OrthographicCamera camera;
+    private com.badlogic.gdx.graphics.OrthographicCamera camera;
     private Viewport viewport;
 
     public static final int VIRTUAL_WIDTH = 480;
@@ -96,7 +96,7 @@ public class BattleScreen implements Screen {
     // Reuse pools
     private final ArrayList<int[]> tempShipCellsPool = new ArrayList<>();
 
-    private String opponentShipsString = "4:1 | 3:2 | 2:3 | 1:4";
+    private String opponentShipsString = "4:1|3:2|2:3|1:4";
 
     // Renderer
     private BattleRenderer renderer;
@@ -121,9 +121,9 @@ public class BattleScreen implements Screen {
     private final Vector2 tmp = new Vector2();
     private boolean layoutDirty = true;
 
-    private static final Color UI_BLUE = new Color(1f, 1f, 1f, 1f); // Белый цвет
+    private static final Color UI_BLUE = new Color(1f, 1f, 1f, 1f);
 
-    private static final boolean DEBUG_UI = false; // set true to see table bounds
+    private static final boolean DEBUG_UI = false;
 
     private Texture bgTexture;
 
@@ -143,7 +143,7 @@ public class BattleScreen implements Screen {
         pause = 0;
 
         // Viewport
-        camera = new OrthographicCamera();
+        camera = new com.badlogic.gdx.graphics.OrthographicCamera();
         viewport = new FitViewport(VIRTUAL_WIDTH, VIRTUAL_HEIGHT, camera);
         viewport.update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), true);
         camera.position.set(VIRTUAL_WIDTH / 2f, VIRTUAL_HEIGHT / 2f, 0);
@@ -164,7 +164,7 @@ public class BattleScreen implements Screen {
         buildUi();
         computeFieldSizeForUi();
         applyFieldSlotSizes();
-        updateFieldStartsFromSlots(); // initializes start positions
+        updateFieldStartsFromSlots();
 
         // Renderer
         renderer = new BattleRenderer(this, game);
@@ -191,11 +191,52 @@ public class BattleScreen implements Screen {
         advancedAI.reset();
 
         // Initial ships string
-        opponentShipsString = "4:1 | 3:2 | 2:3 | 1:4";
-        recalculateOpponentShips();
+        updateOpponentShipsString();
 
         // Ensure batch state sane
         resetBatchState();
+
+        // Обновляем тексты
+        updateLocalizedTexts();
+    }
+
+    private void updateLocalizedTexts() {
+        if (menuBtn != null) {
+            menuBtn.setText(I18n.t("common.menu"));
+        }
+        updateTurnLabel();
+        updateScoreLabel();
+        updateShipsLabel();
+    }
+
+    private void updateTurnLabel() {
+        if (turnLabel == null) return;
+
+        if (!gameFinished) {
+            if (aiIsThinking) {
+                turnLabel.setColor(Color.ORANGE);
+                turnLabel.setText(I18n.t("battle.turn.ai_thinking"));
+            } else if (!playerTurn) {
+                turnLabel.setColor(Color.ORANGE);
+                turnLabel.setText(I18n.t("battle.turn.opponent"));
+            } else {
+                turnLabel.setColor(Color.CYAN);
+                turnLabel.setText(I18n.t("battle.turn.you"));
+            }
+        } else {
+            turnLabel.setColor(Color.YELLOW);
+            turnLabel.setText(gameResultMessage);
+        }
+    }
+
+    private void updateScoreLabel() {
+        if (scoreLabel == null) return;
+        scoreLabel.setText(String.format(I18n.t("battle.score"), playerScore, opponentScore));
+    }
+
+    private void updateShipsLabel() {
+        if (shipsLabel == null) return;
+        shipsLabel.setText(opponentShipsString);
     }
 
     private void setupPlayerShips() {
@@ -224,34 +265,46 @@ public class BattleScreen implements Screen {
         skin = new Skin();
         skin.add("white", uiWhiteTexture);
 
-        BitmapFont font = assetManager.getFont("normal");
-        BitmapFont titleFont = assetManager.getFont("large");
-        if (font == null) font = new BitmapFont();
-        if (titleFont == null) titleFont = font;
+        // Fonts
+        BitmapFont fontNormal = assetManager.getFont("normal");
+        BitmapFont fontSmall  = assetManager.getFont("small");
+        BitmapFont fontLarge  = assetManager.getFont("large");
 
-        Label.LabelStyle normal = new Label.LabelStyle(font, Color.WHITE);
-        Label.LabelStyle blue = new Label.LabelStyle(font, UI_BLUE);
+        if (fontNormal == null) fontNormal = new BitmapFont();
+        if (fontSmall  == null) fontSmall  = fontNormal;
+        if (fontLarge  == null) fontLarge  = fontNormal;
+
+        // Label styles
+        Label.LabelStyle normal = new Label.LabelStyle(fontNormal, Color.WHITE);
+        Label.LabelStyle blue = new Label.LabelStyle(fontNormal, UI_BLUE);
+        Label.LabelStyle blueSmall = new Label.LabelStyle(fontSmall, UI_BLUE);
 
         skin.add("normal", normal);
         skin.add("blue", blue);
+        skin.add("blueSmall", blueSmall);
 
+        // Button style (normal)
         TextButton.TextButtonStyle btn = new TextButton.TextButtonStyle();
-        btn.font = font;
+        btn.font = fontNormal;
         btn.fontColor = Color.WHITE;
         btn.up = skin.newDrawable("white", new Color(0.2f, 0.2f, 0.4f, 0.95f));
         btn.down = skin.newDrawable("white", new Color(0.1f, 0.1f, 0.3f, 0.95f));
         skin.add("btn", btn);
 
-        stage = new Stage(viewport, batch);
+        // Button style for MENU (bigger font)
+        TextButton.TextButtonStyle btnMenu = new TextButton.TextButtonStyle(btn);
+        btnMenu.font = fontLarge;
+        skin.add("btnMenu", btnMenu);
 
+        stage = new Stage(viewport, batch);
 
         root = new Table();
         root.setFillParent(true);
         root.top().padTop(8).padLeft(10).padRight(10);
         stage.addActor(root);
 
-        // Header row with MENU on the right
-        menuBtn = new TextButton("MENU", skin, "btn");
+        // Header row: MENU on the LEFT (like before)
+        menuBtn = new TextButton("", skin, "btnMenu");
         menuBtn.getLabel().setAlignment(Align.center);
         menuBtn.addListener(new ClickListener() {
             @Override public void clicked(InputEvent event, float x, float y) {
@@ -260,50 +313,48 @@ public class BattleScreen implements Screen {
         });
 
         Table header = new Table();
+        header.left();
+        header.add(menuBtn).size(120, 44).left();
         header.add().expandX().fillX();
-        header.add(menuBtn).size(90, 36).right();
         root.add(header).expandX().fillX().row();
 
-        // Player field slot (TOP) — this is YOUR field, non-interactive
+        // Player field slot (TOP)
         playerFieldSlot = new FieldSlot();
         root.add(playerFieldSlot).center().padTop(8).row();
 
-        // Spacer to push opponent field closer to bottom (for comfortable tapping)
+        // Spacer
         root.add().expandY().fillY().row();
 
         // Info block BETWEEN fields: turn label + midBar
         turnLabel = new Label("", skin, "normal");
         turnLabel.setAlignment(Align.center);
 
-        scoreLabel = new Label("", skin, "blue");
+        // SCORE smaller, ships as before
+        scoreLabel = new Label("", skin, "normal");
         shipsLabel = new Label("", skin, "blue");
 
         Table midBar = new Table();
         midBar.add(scoreLabel).expandX().left();
         midBar.add(shipsLabel).right();
-        // Создаем текстуру для полупрозрачного темного фона
+
+        // Dark semi-transparent background
         Pixmap bgPixmap = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
-        bgPixmap.setColor(new Color(0, 0, 0, 0.7f)); // Черный с 70% прозрачности
+        bgPixmap.setColor(new Color(0, 0, 0, 0.7f));
         bgPixmap.fill();
         bgTexture = new Texture(bgPixmap);
         bgPixmap.dispose();
         skin.add("dark_bg", bgTexture);
 
-
         Table info = new Table();
         info.add(turnLabel).expandX().center().padBottom(4).row();
         info.add(midBar).expandX().fillX().row();
-
-        info.setBackground(skin.newDrawable("dark_bg")); // Добавляем фон
+        info.setBackground(skin.newDrawable("dark_bg"));
 
         root.add(info).expandX().fillX().padBottom(8).row();
 
-        // Opponent field slot (BOTTOM) — THIS is the clickable field
+        // Opponent field slot (BOTTOM)
         opponentFieldSlot = new FieldSlot();
         root.add(opponentFieldSlot).center().padBottom(14).row();
-
-
-
 
         if (DEBUG_UI) {
             stage.setDebugAll(true);
@@ -337,7 +388,6 @@ public class BattleScreen implements Screen {
         int availableW = vw - sideMargin * 2;
 
         // Height constraints: header + top field + spacer + info + bottom field
-        // We compute based on a conservative minimal spacer.
         int headerH = 52;
         int infoH = 52;
         int bottomPad = 14;
@@ -394,29 +444,6 @@ public class BattleScreen implements Screen {
         }
     }
 
-    private void updateUiText() {
-        // Turn label
-        if (!gameFinished) {
-            if (aiIsThinking) {
-                turnLabel.setColor(Color.ORANGE);
-                turnLabel.setText("AI Thinking...");
-            } else if (!playerTurn) {
-                turnLabel.setColor(Color.ORANGE);
-                turnLabel.setText("Opponent's turn");
-            } else {
-                turnLabel.setColor(Color.CYAN);
-                turnLabel.setText("Your turn");
-            }
-        } else {
-            turnLabel.setColor(Color.YELLOW);
-            turnLabel.setText(gameResultMessage);
-        }
-
-        // Score + ships (blue)
-        scoreLabel.setText("SCORE: " + playerScore + ":" + opponentScore);
-        shipsLabel.setText(opponentShipsString);
-    }
-
     // ===== Render =====
     @Override
     public void render(float delta) {
@@ -470,20 +497,22 @@ public class BattleScreen implements Screen {
         }
 
         // UI
-        updateUiText();
+        updateTurnLabel();
+        updateScoreLabel();
+        updateShipsLabel();
         stage.act(delta);
         stage.draw();
 
         // Overlay on top of UI (game over)
         if (gameFinished) {
-            renderer.renderGameOverOverlay(batch, gameResultMessage, showContinuePrompt);
+            String continuePrompt = showContinuePrompt ? I18n.t("battle.tap_continue") : "";
+            renderer.renderGameOverOverlay(batch, gameResultMessage, Boolean.parseBoolean(continuePrompt));
         }
 
         resetBatchState();
     }
 
     private void resetBatchState() {
-        // A common reason for "fonts become black" after screen transitions is a leftover tint/shader.
         if (batch != null) {
             batch.setColor(Color.WHITE);
             batch.setShader(null);
@@ -507,7 +536,7 @@ public class BattleScreen implements Screen {
     public void performPlayerAttack(int row, int col) {
         if (gameFinished) {
             if (showContinuePrompt && !showStatistics) {
-                showStatistics = true; // optional
+                showStatistics = true;
                 handleContinueClick();
                 return;
             } else {
@@ -556,7 +585,7 @@ public class BattleScreen implements Screen {
                 game_match.getMainParticles().addFireParticles(particleX, particleY, 46);
                 addExplosionFromShipCells(row, col, game_match.getOpponentField());
                 playerTurn = true;
-                recalculateOpponentShips();
+                updateOpponentShipsString();
             }
 
             checkGameEnd();
@@ -721,11 +750,11 @@ public class BattleScreen implements Screen {
             if (opponentLost) {
                 playerScore++;
                 stats.setPlayerWon(true);
-                gameResultMessage = "VICTORY!";
+                gameResultMessage = I18n.t("battle.result.victory_ex");
             } else {
                 opponentScore++;
                 stats.setPlayerWon(false);
-                gameResultMessage = "DEFEAT!";
+                gameResultMessage = I18n.t("battle.result.defeat_ex");
             }
 
             stats.updateFinalStats(game_match.getPlayerField(), game_match.getOpponentField());
@@ -733,7 +762,7 @@ public class BattleScreen implements Screen {
             gameFinished = true;
             gameOverTimer = 0f;
             showContinuePrompt = false;
-            showStatistics = true;  // Показываем статистику вместо "tap anywhere to continue"
+            showStatistics = true;
 
             playerTurn = true;
             inputProcessor.updateSelection(-1, -1, false);
@@ -750,22 +779,11 @@ public class BattleScreen implements Screen {
             }
         }
     }
-    // Геттеры для доступа из BattleRenderer
-    public boolean isShowStatistics() {
-        return showStatistics;
-    }
 
-    public String getGameResultMessage() {
-        return gameResultMessage;
-    }
-
-    public GameStatistics getGameStatistics() {
-        return stats;
-    }
-    private void recalculateOpponentShips() {
+    private void updateOpponentShipsString() {
         Field opponentField = game_match.getOpponentField();
         if (opponentField == null) {
-            opponentShipsString = "4:1 | 3:2 | 2:3 | 1:4";
+            opponentShipsString = "4:1|3:2|2:3|1:4";
             return;
         }
 
@@ -833,7 +851,7 @@ public class BattleScreen implements Screen {
         int remaining2 = Math.max(0, total2 - destroyed2);
         int remaining1 = Math.max(0, total1 - destroyed1);
 
-        opponentShipsString = String.format("4:%d | 3:%d | 2:%d | 1:%d",
+        opponentShipsString = String.format(I18n.t("battle.ships_compact"),
             remaining4, remaining3, remaining2, remaining1);
     }
 
@@ -865,7 +883,7 @@ public class BattleScreen implements Screen {
 
         advancedAI.reset();
 
-        recalculateOpponentShips();
+        updateOpponentShipsString();
         resetBatchState();
     }
 
@@ -893,6 +911,19 @@ public class BattleScreen implements Screen {
     public int getOpponentScore() { return opponentScore; }
 
     public String getOpponentShipsString() { return opponentShipsString; }
+
+    // Геттеры для доступа из BattleRenderer
+    public boolean isShowStatistics() {
+        return showStatistics;
+    }
+
+    public String getGameResultMessage() {
+        return gameResultMessage;
+    }
+
+    public GameStatistics getGameStatistics() {
+        return stats;
+    }
 
     // ===== Screen lifecycle =====
     @Override
@@ -924,8 +955,6 @@ public class BattleScreen implements Screen {
         tempShipCellsPool.clear();
         resetBatchState();
     }
-
-
 
     private static class FieldSlot extends Actor { }
 }

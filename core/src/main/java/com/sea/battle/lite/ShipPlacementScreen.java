@@ -22,7 +22,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.utils.Align;
@@ -33,6 +32,7 @@ import com.sea.battle.lite.playing_field.Cell;
 import com.sea.battle.lite.playing_field.Field;
 import com.sea.battle.lite.playing_field.Ship;
 import com.sea.battle.lite.service.AshParticleSystem;
+import com.sea.battle.lite.service.I18n;
 import com.sea.battle.lite.service.SoundManager;
 
 import java.util.ArrayList;
@@ -100,7 +100,7 @@ public class ShipPlacementScreen implements Screen {
     private boolean originalShipOrientation = true;
 
     // Messages
-    private String statusMessage = "Place your ships";
+    private String statusMessage = "";
     private boolean allShipsPlaced = false;
     private boolean validPlacement = true;
     private String placementError = "";
@@ -148,6 +148,40 @@ public class ShipPlacementScreen implements Screen {
         } else {
             autoArrangeShips();
         }
+
+        // Инициализируем статус сообщение с локализацией
+        updateLocalizedTexts();
+    }
+
+    private void updateLocalizedTexts() {
+        statusMessage = I18n.t("placement.status.place_ships");
+
+        if (statusLabel != null) {
+            statusLabel.setText(statusMessage);
+        }
+        if (titleLabel != null) {
+            titleLabel.setText(I18n.t("placement.title"));
+        }
+        if (autoArrangeBtn != null) {
+            autoArrangeBtn.setText(I18n.t("placement.btn.auto_arrange"));
+        }
+        if (startBattleBtn != null) {
+            startBattleBtn.setText(I18n.t("placement.btn.start_battle"));
+        }
+        if (backBtn != null) {
+            backBtn.setText(I18n.t("common.back_to_menu"));
+        }
+        if (instructionsLabel != null) {
+            updateInstructionsText();
+        }
+    }
+
+    private void updateInstructionsText() {
+        String instructions = (selectedShip != null && selectedShip.size > 1)
+            ? I18n.t("placement.hint.drag_tap_autofind")
+            : I18n.t("placement.hint.drag_tap");
+
+        instructionsLabel.setText(instructions);
     }
 
     // =========================
@@ -191,7 +225,7 @@ public class ShipPlacementScreen implements Screen {
         }
 
         updateFieldFromShips(); // пересоберем матрицу и проверим валидность
-        statusMessage = "Restored previous placement";
+        statusMessage = I18n.t("placement.status.restored");
     }
 
     // =========================
@@ -226,7 +260,7 @@ public class ShipPlacementScreen implements Screen {
         placementField.clear_field();
         placementField.auto_ras();
         updateShipsFromField();
-        statusMessage = "Ships auto-arranged!";
+        statusMessage = I18n.t("placement.status.auto_done");
         checkPlacementValidity();
         saveCurrentPlacement();
     }
@@ -296,7 +330,7 @@ public class ShipPlacementScreen implements Screen {
 
         if (!ok) {
             validPlacement = false;
-            placementError = "Internal placement error (field rejected ship)";
+            placementError = I18n.t("placement.error.internal");
             allShipsPlaced = false;
         }
     }
@@ -348,7 +382,7 @@ public class ShipPlacementScreen implements Screen {
 
         if (placedShips.size() != 10) {
             validPlacement = false;
-            placementError = "Need exactly 10 ships";
+            placementError = I18n.t("placement.error.need_exactly_10");
             allShipsPlaced = false;
             return;
         }
@@ -357,7 +391,8 @@ public class ShipPlacementScreen implements Screen {
         for (Ship ship : placedShips) {
             if (ship.size < 1 || ship.size > 4) {
                 validPlacement = false;
-                placementError = "Invalid ship size: " + ship.size;
+                // Используем String.format с правильным ключом
+                placementError = String.format(I18n.t("placement.error.invalid_ship_size"), ship.size);
                 allShipsPlaced = false;
                 return;
             }
@@ -366,7 +401,8 @@ public class ShipPlacementScreen implements Screen {
 
         if (shipCounts[4] != 1 || shipCounts[3] != 2 || shipCounts[2] != 3 || shipCounts[1] != 4) {
             validPlacement = false;
-            placementError = String.format("Wrong ship composition: 4:%d 3:%d 2:%d 1:%d",
+            // Используем String.format с правильным ключом
+            placementError = String.format(I18n.t("placement.error.wrong_composition"),
                 shipCounts[4], shipCounts[3], shipCounts[2], shipCounts[1]);
             allShipsPlaced = false;
             return;
@@ -376,7 +412,7 @@ public class ShipPlacementScreen implements Screen {
         for (Ship ship : placedShips) {
             if (!isInBounds(ship, ship.x, ship.y, ship.orientation_horizontal)) {
                 validPlacement = false;
-                placementError = "Ship out of bounds";
+                placementError = I18n.t("placement.status.out_of_bounds");
                 allShipsPlaced = false;
                 return;
             }
@@ -388,7 +424,7 @@ public class ShipPlacementScreen implements Screen {
                 Ship b = placedShips.get(j);
                 if (shipsOverlapOrTouchAt(a, a.x, a.y, a.orientation_horizontal, b)) {
                     validPlacement = false;
-                    placementError = "Ships cannot touch or overlap";
+                    placementError = I18n.t("placement.error.ships_cannot_touch");
                     allShipsPlaced = false;
                     return;
                 }
@@ -396,7 +432,7 @@ public class ShipPlacementScreen implements Screen {
         }
 
         allShipsPlaced = true;
-        statusMessage = "Ready for battle!";
+        statusMessage = I18n.t("placement.status.ready");
     }
 
     // =========================
@@ -423,7 +459,7 @@ public class ShipPlacementScreen implements Screen {
 
         TextButton.TextButtonStyle btnStyle = new TextButton.TextButtonStyle();
         btnStyle.font = font;
-        btnStyle.font.getData().setScale(1.5f); // ← ДОБАВЛЕНО
+        btnStyle.font.getData().setScale(1.5f);
         btnStyle.fontColor = Color.WHITE;
         btnStyle.up = skin.newDrawable("white", new Color(0.2f, 0.2f, 0.4f, 0.95f));
         btnStyle.down = skin.newDrawable("white", new Color(0.1f, 0.1f, 0.3f, 0.95f));
@@ -441,13 +477,13 @@ public class ShipPlacementScreen implements Screen {
         if (DEBUG_UI) root.debugAll();
 
         // Создаем заголовок
-        titleLabel = new Label("SHIP PLACEMENT", skin, "title");
+        titleLabel = new Label("", skin, "title");
         titleLabel.setAlignment(Align.center);
 
-        // УВЕЛИЧИВАЕМ МАСШТАБ ПРЯМО В LABEL
-          titleLabel.setFontScale(1.5f); // <-- ГЛАВНОЕ ИЗМЕНЕНИЕ!
 
-        // ... остальной код без изменений ...
+        // УВЕЛИЧИВАЕМ МАСШТАБ ПРЯМО В LABEL
+        titleLabel.setFontScale(1.2f);
+
         statusLabel = new Label("", skin, "normal");
         statusLabel.setAlignment(Align.center);
 
@@ -455,11 +491,11 @@ public class ShipPlacementScreen implements Screen {
         errorLabel.setAlignment(Align.center);
 
         instructionsLabel = new Label("", skin, "normal");
-        instructionsLabel.setAlignment(Align.left);
-
-        autoArrangeBtn = new TextButton("AUTO ARRANGE", skin, "btn");
-        startBattleBtn = new TextButton("START BATTLE", skin, "btn");
-        backBtn = new TextButton("BACK TO MENU", skin, "btn");
+        instructionsLabel.setAlignment(Align.center);
+        instructionsLabel.setFontScale(0.8f);
+        autoArrangeBtn = new TextButton("", skin, "btn");
+        startBattleBtn = new TextButton("", skin, "btn");
+        backBtn = new TextButton("", skin, "btn");
 
         autoArrangeBtn.addListener(new ClickListener() {
             @Override public void clicked(InputEvent event, float x, float y) {
@@ -499,7 +535,7 @@ public class ShipPlacementScreen implements Screen {
 
         bottom.add(fieldSlot).size(fieldWidth, fieldHeight).center().padBottom(10).row();
 
-        bottom.add(instructionsLabel).height(26).left().padBottom(10).row();
+        bottom.add(instructionsLabel).height(26).center().padBottom(10).row();
 
         Table buttons = new Table();
         float bw = MainGame.VIRTUAL_WIDTH * 0.90f;
@@ -516,6 +552,9 @@ public class ShipPlacementScreen implements Screen {
         root.add(bottom).expandX().fillX().padLeft(20).padRight(20).bottom().row();
 
         layoutDirty = true;
+
+        // Обновляем тексты после создания UI
+        updateLocalizedTexts();
     }
 
     private void updateLayoutPositionsIfNeeded() {
@@ -550,12 +589,7 @@ public class ShipPlacementScreen implements Screen {
             errorLabel.setText("");
         }
 
-        String instructions = (selectedShip != null && selectedShip.size > 1)
-            ? "Drag to move | Tap to rotate (auto-find position)"
-            : "Drag to move | Tap to rotate";
-
-        instructionsLabel.setColor(Color.LIGHT_GRAY);
-        instructionsLabel.setText(instructions);
+        updateInstructionsText();
     }
 
     // =========================
@@ -607,6 +641,9 @@ public class ShipPlacementScreen implements Screen {
                     previewX = ship.x;
                     previewY = ship.y;
                     previewValid = true;
+
+                    // Обновляем инструкции
+                    updateInstructionsText();
 
                     return true;
                 }
@@ -702,14 +739,14 @@ public class ShipPlacementScreen implements Screen {
                 selectedShip.x = (byte) previewX;
                 selectedShip.y = (byte) previewY;
                 updateFieldFromShips();
-                statusMessage = "Ship moved";
+                statusMessage = I18n.t("placement.status.ship_moved");
             } else {
                 // вернуть назад
                 selectedShip.x = (byte) originalShipX;
                 selectedShip.y = (byte) originalShipY;
                 selectedShip.orientation_horizontal = originalShipOrientation;
                 updateFieldFromShips();
-                statusMessage = "Cannot place here";
+                statusMessage = I18n.t("placement.status.cannot_place");
             }
         }
 
@@ -717,6 +754,9 @@ public class ShipPlacementScreen implements Screen {
         isDragging = false;
         previewX = -1;
         previewY = -1;
+
+        // Обновляем инструкции
+        updateInstructionsText();
     }
 
     private void cancelDrag() {
@@ -730,6 +770,9 @@ public class ShipPlacementScreen implements Screen {
         isDragging = false;
         previewX = -1;
         previewY = -1;
+
+        // Обновляем инструкции
+        updateInstructionsText();
     }
 
     private void updateDragPreview(Vector3 worldTouch, int grabbedCellIndex) {
@@ -777,7 +820,7 @@ public class ShipPlacementScreen implements Screen {
         if (canPlaceShipStrict(ship, oldX, oldY, newOrient)) {
             ship.orientation_horizontal = newOrient;
             updateFieldFromShips();
-            statusMessage = "Ship rotated";
+            statusMessage = I18n.t("placement.status.ship_rotated");
             return;
         }
 
@@ -806,7 +849,7 @@ public class ShipPlacementScreen implements Screen {
             ship.y = (byte) best[1];
 
             updateFieldFromShips();
-            statusMessage = "Ship rotated";
+            statusMessage = I18n.t("placement.status.ship_rotated");
             return;
         }
 
@@ -815,17 +858,18 @@ public class ShipPlacementScreen implements Screen {
         ship.x = (byte) oldX;
         ship.y = (byte) oldY;
         updateFieldFromShips();
-        statusMessage = "Cannot rotate - blocked";
+        statusMessage = I18n.t("placement.status.cannot_rotate_blocked");
     }
 
     private void startBattle() {
         checkPlacementValidity();
         if (!validPlacement) {
-            statusMessage = "Invalid placement: " + placementError;
+            // Используем String.format с правильным ключом
+            statusMessage = String.format(I18n.t("placement.error.invalid_placement"), placementError);
             return;
         }
         if (!allShipsPlaced) {
-            statusMessage = "Place all ships first!";
+            statusMessage = I18n.t("placement.error.place_all_first");
             return;
         }
 
@@ -921,7 +965,7 @@ public class ShipPlacementScreen implements Screen {
             }
         }
 
-        // draw ships except selected while dragging (чтобы не было “двойника”)
+        // draw ships except selected while dragging (чтобы не было "двойника")
         for (Ship ship : placedShips) {
             if (isDragging && ship == selectedShip) continue;
             drawShip(batch, ship, 0.3f, 0.6f, 0.3f, 0.90f);
@@ -1051,7 +1095,7 @@ public class ShipPlacementScreen implements Screen {
     @Override
     public void dispose() {
         if (stage != null) stage.dispose();
-        if (skin != null) skin.dispose(); // fonts не лежат в skin
+        if (skin != null) skin.dispose();
         if (uiWhiteTexture != null) uiWhiteTexture.dispose();
         if (shapeRenderer != null) shapeRenderer.dispose();
     }

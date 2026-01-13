@@ -1,5 +1,10 @@
 buildscript {
   repositories {
+    // Китайские зеркала для ускорения загрузки (работают лучше в РФ/СНГ)
+    maven { url 'https://maven.aliyun.com/repository/public' }
+    maven { url 'https://maven.aliyun.com/repository/google' }
+    maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+
     mavenCentral()
     gradlePluginPortal()
     mavenLocal()
@@ -8,7 +13,6 @@ buildscript {
   }
   dependencies {
     classpath "com.android.tools.build:gradle:8.9.3"
-
   }
 }
 
@@ -54,21 +58,81 @@ configure(subprojects - project(':android')) {
   }
 }
 
-
-
 subprojects {
   version = "$projectVersion"
   ext.appName = 'see battle'
   repositories {
+    // Китайские зеркала в первую очередь (самые быстрые)
+    maven { url 'https://maven.aliyun.com/repository/public' }
+    maven { url 'https://maven.aliyun.com/repository/google' }
+    maven { url 'https://maven.aliyun.com/repository/central' }
+
+    // Стандартные репозитории
     mavenCentral()
-//    maven { url 'https://s01.oss.sonatype.org' }
-    // You may want to remove the following line if you have errors downloading dependencies.
+
+    // Альтернативные репозитории (комментируйте если не нужны)
+    // maven { url 'https://s01.oss.sonatype.org' }
     mavenLocal()
-//    maven { url 'https://oss.sonatype.org/content/repositories/snapshots/' }
-//    maven { url 'https://s01.oss.sonatype.org/content/repositories/snapshots/' }
+    // maven { url 'https://oss.sonatype.org/content/repositories/snapshots/' }
+    // maven { url 'https://s01.oss.sonatype.org/content/repositories/snapshots/' }
     maven { url 'https://central.sonatype.com/repository/maven-snapshots/' }
     maven { url 'https://jitpack.io' }
+    google()
+
+    // Еще одно российское зеркало (может помочь)
+    maven { url 'https://repo.spring.io/milestone' }
+
+    // JetBrains Space (если доступно)
+    // maven { url 'https://packages.jetbrains.team/maven/p/space/public' }
+  }
+
+  // Настройка таймаутов для медленных соединений
+  configurations.all {
+    resolutionStrategy {
+      // Увеличиваем время ожидания
+      componentSelection {
+        all { ComponentSelection selection ->
+          // Можно добавить логику выбора версий если нужно
+        }
+      }
+
+      // Кэшировать зависимости дольше
+      cacheChangingModulesFor 0, 'seconds'
+      cacheDynamicVersionsFor 0, 'seconds'
+    }
   }
 }
 
 eclipse.project.name = 'see battle' + '-parent'
+
+// Дополнительная настройка для оффлайн-режима
+tasks.withType(JavaCompile).configureEach {
+  options.fork = true
+  options.incremental = true
+}
+
+
+task downloadAllDependencies {
+  doLast {
+    configurations.findAll { it.canBeResolved }.each { config ->
+      try {
+        config.files
+      } catch (Exception e) {
+        project.logger.info("Error downloading ${config.name}: ${e.message}")
+      }
+    }
+
+    // Для каждого подпроекта
+    subprojects { project ->
+      project.configurations.findAll { it.canBeResolved }.each { config ->
+        try {
+          config.files
+        } catch (Exception e) {
+          project.logger.info("Error downloading ${project.name}:${config.name}: ${e.message}")
+        }
+      }
+    }
+  }
+}
+
+

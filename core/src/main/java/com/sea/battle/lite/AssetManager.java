@@ -10,6 +10,8 @@ import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.utils.ObjectMap;
 
 public class AssetManager {
+
+
     private static AssetManager instance;
     private final com.badlogic.gdx.assets.AssetManager manager;
     private final ObjectMap<String, Texture> textures;
@@ -28,7 +30,7 @@ public class AssetManager {
     public static final String WATER_PARTICLE = "water_particle";
     public static final String FIRE_PARTICLE = "fire_particle";
     public static final String TITLE_LOGO = "tile.png";
-    public static final String BG_BATTLE = "bg_game.jpg";
+    public static final String BG_BATTLE = "20260110.png";
     public static final String MUTE = "mute_icon.png";
     public static final String UNMUTE = "unmute_icon.png";
 
@@ -54,7 +56,7 @@ public class AssetManager {
 
     public void loadAll() {
         // Текстуры
-        loadTexture("bg_game.jpg", BG_BATTLE);
+        loadTexture("20260110.png", BG_BATTLE);
         loadTexture("tile.png", TITLE_LOGO);
         loadTexture("connect_icon.png", CONNECT);
         loadTexture("backGroundMenu.png", BACKGROUND);
@@ -83,6 +85,9 @@ public class AssetManager {
         manager.finishLoading();
         System.out.println("Assets loaded successfully");
     }
+
+
+
 
     private void loadTexture(String file, String key) {
         try {
@@ -169,10 +174,11 @@ public class AssetManager {
             "абвгдеёжзийклмнопрстуфхцчшщъыьэюя";
 
     private static final String EXTRA =
-        "№«»—–…•×÷€™“”\"'";
+        "№«»—–…•×÷€™“”\"'✓✔☑♪♬";
 
     private static final String FONT_CHARS =
-        FreeTypeFontGenerator.DEFAULT_CHARS + CYRILLIC + EXTRA;
+        com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator.DEFAULT_CHARS
+            + CYRILLIC + EXTRA;
 
     private void createTtfFonts() {
         // Если TTF не найден — откатимся на дефолтные шрифты, чтобы игра не падала
@@ -219,6 +225,10 @@ public class AssetManager {
         p.shadowColor = new Color(0, 0, 0, 0.35f);
 
         p.kerning = true;
+
+        p.shadowOffsetX = 1;
+        p.shadowOffsetY = 1;
+        p.borderWidth = 1;
         return p;
     }
 }
