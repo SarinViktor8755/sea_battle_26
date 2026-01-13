@@ -187,159 +187,151 @@ public class BattleRenderer {
 
 
     private void drawStatisticsScreen(SpriteBatch batch, GameStatistics stats, boolean playerWon) {
-        // Полупрозрачный темный фон
-        batch.setColor(0, 0, 0, 0.95f);
-        batch.draw(assetManager.getTexture(AssetManager.OPEN_FREE),
-            VIRTUAL_WIDTH / 2 - 220,
-            VIRTUAL_HEIGHT / 2 - 320,
-            440, 650);
+
+        // ===== 1) Компактная геометрия панели =====
+        final float panelW = 400f;     // было 440
+        final float panelH = 560f;     // было 650
+        final float panelX = VIRTUAL_WIDTH / 2f - panelW / 2f;
+        final float panelY = VIRTUAL_HEIGHT / 2f - panelH / 2f;
+
+        final float padX = 18f;        // внутренние поля по X (меньше = "убрать пробелы")
+        final float topPad = 16f;      // верхний отступ
+        final float lineH = 24f;       // межстрочный интервал (меньше = компактнее)
+
+        // Фон панели
+        batch.setColor(0f, 0f, 0f, 0.92f);
+        batch.draw(assetManager.getTexture(AssetManager.OPEN_FREE), panelX, panelY, panelW, panelH);
         batch.setColor(Color.WHITE);
 
-        // Заголовок победы/поражения
-        if (largeFont != null) {
-            largeFont.setColor(playerWon ? Color.GREEN : Color.RED);
-            largeFont.getData().setScale(2.0f);
-            String title = playerWon ?
-                I18n.t("battle.result.victory_ex") :
-                I18n.t("battle.result.defeat_ex");
-            glyphLayout.setText(largeFont, title);
-            float titleX = VIRTUAL_WIDTH / 2 - glyphLayout.width / 2;
-            float titleY = VIRTUAL_HEIGHT / 2 + 230;
-            largeFont.draw(batch, title, titleX, titleY);
-            largeFont.getData().setScale(1.0f);
-        }
+        // Сохраним состояние шрифтов
+        final Color oldFontColor = (font != null) ? font.getColor().cpy() : null;
+        final float oldFontScaleX = (font != null) ? font.getData().scaleX : 1f;
+        final float oldFontScaleY = (font != null) ? font.getData().scaleY : 1f;
 
-        // ИТОГОВЫЙ СЧЕТ (всегда зеленый)
+        final Color oldLargeColor = (largeFont != null) ? largeFont.getColor().cpy() : null;
+        final float oldLargeScaleX = (largeFont != null) ? largeFont.getData().scaleX : 1f;
+        final float oldLargeScaleY = (largeFont != null) ? largeFont.getData().scaleY : 1f;
+
+        float y = panelY + panelH - topPad;
+
+        // ===== 2) Итоговый счёт (самый верх) =====
         if (largeFont != null) {
             largeFont.setColor(Color.GREEN);
-            largeFont.getData().setScale(1.0f);
+            largeFont.getData().setScale(0.95f);
+
             String matchScore = I18n.t("stats.final_score") + ": " +
                 battleScreen.getPlayerScore() + ":" + battleScreen.getOpponentScore();
+
             glyphLayout.setText(largeFont, matchScore);
-            float scoreX = VIRTUAL_WIDTH / 2 - glyphLayout.width / 2;
-            float scoreY = VIRTUAL_HEIGHT / 2 + 280;
-            largeFont.draw(batch, matchScore, scoreX, scoreY);
+            largeFont.draw(batch, matchScore, VIRTUAL_WIDTH / 2f - glyphLayout.width / 2f, y);
+
+            y -= 40f; // небольшой отступ вниз
         }
 
-        // === СТАТИСТИКА ИГРОКА ===
+        // ===== 3) Победа / Поражение =====
+        if (largeFont != null) {
+            largeFont.setColor(playerWon ? Color.GREEN : Color.RED);
+            largeFont.getData().setScale(1.7f);
+
+            String title = playerWon ? I18n.t("battle.result.victory_ex") : I18n.t("battle.result.defeat_ex");
+            glyphLayout.setText(largeFont, title);
+
+            largeFont.draw(batch, title, VIRTUAL_WIDTH / 2f - glyphLayout.width / 2f, y);
+
+            y -= 50f;
+        }
+
+        // ===== 4) Статистика игрока =====
         if (font != null) {
             font.setColor(Color.CYAN);
-            font.getData().setScale(1.5f);
+            font.getData().setScale(1.25f);
+
             String playerTitle = I18n.t("stats.your_title");
             glyphLayout.setText(font, playerTitle);
-            float playerTitleX = VIRTUAL_WIDTH / 2 - glyphLayout.width / 2;
-            float playerTitleY = VIRTUAL_HEIGHT / 2 + 180;
-            font.draw(batch, playerTitle, playerTitleX, playerTitleY);
+            font.draw(batch, playerTitle, VIRTUAL_WIDTH / 2f - glyphLayout.width / 2f, y);
 
-            font.getData().setScale(1.2f);
-            font.setColor(Color.WHITE);
-
-            float startY = playerTitleY - 40;
-            float lineHeight = 28;
-
-            // Выстрелы
-            String shots = String.format(I18n.t("stats.shots"), stats.getPlayerShots());
-            font.draw(batch, shots, VIRTUAL_WIDTH / 2 - 180, startY);
-
-            // Попадания
-            String hits = String.format(I18n.t("stats.hits"), stats.getPlayerHits());
-            font.draw(batch, hits, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight);
-
-            // Промахи
-            String misses = String.format(I18n.t("stats.misses"), stats.getPlayerMisses());
-            font.draw(batch, misses, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight * 2);
-
-            // Точность
-            float playerAccuracy = stats.getPlayerAccuracy() * 100;
-            String accuracy = String.format(I18n.t("stats.accuracy"), playerAccuracy);
-            font.setColor(playerAccuracy > 50f ? Color.GREEN :
-                playerAccuracy > 30f ? Color.YELLOW : Color.RED);
-            font.draw(batch, accuracy, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight * 3);
+            y -= 30f;
 
             font.setColor(Color.WHITE);
+            font.getData().setScale(1.05f);
+
+            final float leftX = panelX + padX;
+
+            font.draw(batch, String.format(I18n.t("stats.shots"),  stats.getPlayerShots()),  leftX, y); y -= lineH;
+            font.draw(batch, String.format(I18n.t("stats.hits"),   stats.getPlayerHits()),   leftX, y); y -= lineH;
+            font.draw(batch, String.format(I18n.t("stats.misses"), stats.getPlayerMisses()), leftX, y); y -= lineH;
+
+            float acc = stats.getPlayerAccuracy() * 100f;
+            String accText = String.format(I18n.t("stats.accuracy"), acc);
+            font.setColor(acc > 50f ? Color.GREEN : acc > 30f ? Color.YELLOW : Color.RED);
+            font.draw(batch, accText, leftX, y);
+            font.setColor(Color.WHITE);
+
+            y -= (lineH + 18f); // разделитель между блоками (маленький, без “пустоты”)
         }
 
-        // === СТАТИСТИКА ПРОТИВНИКА ===
+        // ===== 5) Статистика противника =====
         if (font != null) {
             font.setColor(Color.ORANGE);
-            font.getData().setScale(1.5f);
+            font.getData().setScale(1.25f);
+
             String opponentTitle = I18n.t("stats.opponent_title");
             glyphLayout.setText(font, opponentTitle);
-            float opponentTitleX = VIRTUAL_WIDTH / 2 - glyphLayout.width / 2;
-            float opponentTitleY = VIRTUAL_HEIGHT / 2 - 60;
-            font.draw(batch, opponentTitle, opponentTitleX, opponentTitleY);
+            font.draw(batch, opponentTitle, VIRTUAL_WIDTH / 2f - glyphLayout.width / 2f, y);
 
-            font.getData().setScale(1.2f);
+            y -= 30f;
+
             font.setColor(Color.WHITE);
+            font.getData().setScale(1.05f);
 
-            float startY = opponentTitleY - 40;
-            float lineHeight = 28;
+            final float leftX = panelX + padX;
 
-            // Выстрелы AI
-            String shots = String.format(I18n.t("stats.shots"), stats.getOpponentShots());
-            font.draw(batch, shots, VIRTUAL_WIDTH / 2 - 180, startY);
+            font.draw(batch, String.format(I18n.t("stats.shots"),  stats.getOpponentShots()),  leftX, y); y -= lineH;
+            font.draw(batch, String.format(I18n.t("stats.hits"),   stats.getOpponentHits()),   leftX, y); y -= lineH;
+            font.draw(batch, String.format(I18n.t("stats.misses"), stats.getOpponentMisses()), leftX, y); y -= lineH;
 
-            // Попадания AI
-            String hits = String.format(I18n.t("stats.hits"), stats.getOpponentHits());
-            font.draw(batch, hits, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight);
-
-            // Промахи AI
-            String misses = String.format(I18n.t("stats.misses"), stats.getOpponentMisses());
-            font.draw(batch, misses, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight * 2);
-
-            // Точность AI
-            float opponentAccuracy = stats.getOpponentAccuracy() * 100;
-            String accuracy = String.format(I18n.t("stats.accuracy"), opponentAccuracy);
-            font.setColor(opponentAccuracy > 50f ? Color.GREEN :
-                opponentAccuracy > 30f ? Color.YELLOW : Color.RED);
-            font.draw(batch, accuracy, VIRTUAL_WIDTH / 2 - 180, startY - lineHeight * 3);
-
+            float acc = stats.getOpponentAccuracy() * 100f;
+            String accText = String.format(I18n.t("stats.accuracy"), acc);
+            font.setColor(acc > 50f ? Color.GREEN : acc > 30f ? Color.YELLOW : Color.RED);
+            font.draw(batch, accText, leftX, y);
             font.setColor(Color.WHITE);
         }
 
-// Подсказка для продолжения: мерцание раз в 0.5 сек + автоподгон по ширине
+        // ===== 6) Подсказка: мерцание раз в 0.5 сек и всегда влезает по ширине панели =====
         if (font != null) {
-            // Сохраняем состояние шрифта
-            final Color oldColor = font.getColor().cpy();
-            final float oldScaleX = font.getData().scaleX;
-            final float oldScaleY = font.getData().scaleY;
+            String continueText = I18n.t("battle.tap_continue");
 
-            final String continueText = I18n.t("battle.tap_continue");
+            // ON/OFF каждые 500 мс
+            boolean on = ((System.currentTimeMillis() / 500L) % 2L) == 0L;
+            float alpha = on ? 1f : 0.15f;
 
-            // Ограничение по ширине (чтобы никогда не вылезало за экран)
-            final float maxWidth = VIRTUAL_WIDTH - 40f;   // поля по 20px слева/справа
-            final float centerX = VIRTUAL_WIDTH / 2f;
-            final float y = VIRTUAL_HEIGHT / 2f - 300f;
+            float maxWidth = panelW - padX * 2f;
+            float scale = 0.72f;
 
-            // Мерцание: переключение ON/OFF каждые 500 мс
-            final boolean visible = ((System.currentTimeMillis() / 500L) % 2L) == 0L;
-
-            if (visible) {
-                // Базовый размер
-                float scale = 0.75f;
+            font.getData().setScale(scale);
+            glyphLayout.setText(font, continueText);
+            if (glyphLayout.width > maxWidth) {
+                scale *= (maxWidth / glyphLayout.width);
                 font.getData().setScale(scale);
-
-                // Измеряем ширину
                 glyphLayout.setText(font, continueText);
-
-                // Если не влезает — уменьшаем масштаб пропорционально
-                if (glyphLayout.width > maxWidth) {
-                    scale = scale * (maxWidth / glyphLayout.width);
-                    font.getData().setScale(scale);
-                    glyphLayout.setText(font, continueText); // пересчитать после изменения масштаба
-                }
-
-                // Центрирование
-                final float x = centerX - glyphLayout.width / 2f;
-
-                // Цвет без дополнительных эффектов/теней
-                font.setColor(1f, 1f, 0.6f, 1f);
-                font.draw(batch, continueText, x, y);
             }
 
-            // Восстанавливаем состояние
-            font.getData().setScale(oldScaleX, oldScaleY);
-            font.setColor(oldColor);
+            float cx = VIRTUAL_WIDTH / 2f - glyphLayout.width / 2f;
+            float cy = panelY + 34f;
+
+            font.setColor(1f, 1f, 0.6f, alpha);
+            font.draw(batch, continueText, cx, cy);
+            font.setColor(Color.WHITE);
+        }
+
+        // ===== 7) Восстановление состояния =====
+        if (font != null) {
+            font.getData().setScale(oldFontScaleX, oldFontScaleY);
+            font.setColor(oldFontColor);
+        }
+        if (largeFont != null) {
+            largeFont.getData().setScale(oldLargeScaleX, oldLargeScaleY);
+            largeFont.setColor(oldLargeColor);
         }
     }
 
