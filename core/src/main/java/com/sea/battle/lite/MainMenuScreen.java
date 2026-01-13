@@ -392,9 +392,8 @@ public class MainMenuScreen implements Screen, InputProcessor {
         float w = button.getScaledWidth();
         float h = button.getScaledHeight();
 
+        // Область иконки (левая часть)
         float padding = 18f;
-
-        // Область иконки
         float iconSize = h * 0.55f;
         float iconX = x + padding;
         float iconY = y + (h - iconSize) / 2f;
@@ -404,7 +403,7 @@ public class MainMenuScreen implements Screen, InputProcessor {
             batch.draw(icon, iconX, iconY, iconSize, iconSize);
         }
 
-        // Область текста (после иконки)
+        // Область текста — теперь занимает всю оставшуюся ширину, но центрируется
         float textAreaX = iconX + iconSize + padding;
         float textAreaW = x + w - padding - textAreaX;
 
@@ -419,7 +418,9 @@ public class MainMenuScreen implements Screen, InputProcessor {
         font.getData().setScale(scale);
 
         layout.setText(font, text);
-        float textX = textAreaX + (textAreaW - layout.width) / 2f;
+
+        // Центрируем текст относительно всей кнопки, а не только текстовой области
+        float textX = x + (w - layout.width) / 2f; // ← центр кнопки
         float textY = y + (h + layout.height) / 2f;
 
         // Тень текста
