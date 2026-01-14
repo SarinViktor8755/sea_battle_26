@@ -1101,4 +1101,35 @@ public class ShipPlacementScreen implements Screen {
     }
 
     private static class FieldSlot extends Actor { }
+    // =========================
+    // Multiplayer helpers (public wrappers)
+    // =========================
+
+    /**
+     * Принудительная авто-расстановка кораблей (для мультиплеера / таймера).
+     * Безопасно для синглплеера: просто вызывает существующую логику.
+     */
+    public void mpForceAutoArrange() {
+        autoArrangeShips();
+    }
+
+    /**
+     * Принудительный переход дальше (проверяет валидность, как обычная кнопка START).
+     */
+    public void mpForceStartBattle() {
+        startBattle();
+    }
+
+    /**
+     * Вспомогательные геттеры для мультиплеера/отладки.
+     */
+    public boolean mpIsAllShipsPlaced() {
+        return allShipsPlaced;
+    }
+
+    public boolean mpIsPlacementValid() {
+        return validPlacement;
+    }
+
 }
+ 
