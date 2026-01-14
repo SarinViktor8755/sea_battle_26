@@ -8,6 +8,7 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.utils.ObjectMap;
+import com.sea.battle.lite.service.I18n;
 
 public class AssetManager {
 
@@ -33,6 +34,9 @@ public class AssetManager {
     public static final String BG_BATTLE = "20260110.png";
     public static final String MUTE = "mute_icon.png";
     public static final String UNMUTE = "unmute_icon.png";
+
+    public static final String TILE_RU = "tile.png";
+    public static final String TILE_EN = "tile_en.png";
 
     private static final String FONT_TTF = "font/fondOne.ttf";
 
@@ -81,13 +85,20 @@ public class AssetManager {
 
         // Шрифты
         createTtfFonts();
+        loadTexture("tile.png", TILE_RU);
+        loadTexture("tile_en.png", TILE_EN);
+
+        manager.finishLoading();
+        System.out.println("Assets loaded successfully");
 
         manager.finishLoading();
         System.out.println("Assets loaded successfully");
     }
 
 
-
+    public String getTitleLogoKey() {
+        return "en".equalsIgnoreCase(I18n.lang()) ? TILE_EN : TILE_RU;
+    }
 
     private void loadTexture(String file, String key) {
         try {

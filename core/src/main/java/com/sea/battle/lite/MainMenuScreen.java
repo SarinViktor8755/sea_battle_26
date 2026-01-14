@@ -1,5 +1,8 @@
 package com.sea.battle.lite;
 
+import static com.sea.battle.lite.AssetManager.TILE_EN;
+import static com.sea.battle.lite.AssetManager.TILE_RU;
+
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.Screen;
@@ -11,6 +14,8 @@ import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.math.Interpolation;
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.TimeUtils;
 import com.sea.battle.lite.service.AshParticleSystem;
@@ -25,7 +30,9 @@ public class MainMenuScreen implements Screen, InputProcessor {
     private final ShapeRenderer shapeRenderer = new ShapeRenderer();
 
     private BitmapFont font;
-    private BitmapFont titleFont;
+
+
+
 
     private long lastHoverSoundTime;
 
@@ -40,6 +47,17 @@ public class MainMenuScreen implements Screen, InputProcessor {
     private Texture multiPlayerIcon;
     private Texture muteIcon;
     private Texture unmuteIcon;
+
+    private float logoAnimTime = 0f;
+
+    // 1.5 секунды полный цикл (увеличение+уменьшение)
+    private static final float LOGO_PULSE_PERIOD = 1.5f;
+
+    // амплитуда пульса: 0.06 = ±6% (можете поставить 0.08 для более заметно)
+    private static final float LOGO_PULSE_AMPLITUDE = 0.06f;
+
+    // базовый масштаб
+    private static final float LOGO_BASE_SCALE = 1.0f;
 
     // Colors
     private final Color singlePlayerColor = new Color(0.2f, 0.4f, 0.8f, 0.95f);
@@ -63,7 +81,7 @@ public class MainMenuScreen implements Screen, InputProcessor {
 
         AssetManager assets = game.getAssetManager();
         this.font = assets.getFont("normal");
-        this.titleFont = assets.getFont("title");
+        // this.titleFont = assets.getFont("title");
 
         singlePlayerIcon = assets.getTexture("icon_single");
         multiPlayerIcon  = assets.getTexture("icon_multi");
@@ -222,7 +240,7 @@ public class MainMenuScreen implements Screen, InputProcessor {
         AshParticleSystem.render(batch);
 
         // Рисуем заголовок
-        drawTitle(batch);
+        drawTitle(batch,delta);
 
         batch.end();
 
@@ -233,60 +251,44 @@ public class MainMenuScreen implements Screen, InputProcessor {
         AshParticleSystem.update(delta);
     }
 
-    private void drawTitle(SpriteBatch batch) {
-        shaderTime += Gdx.graphics.getDeltaTime();
 
-        Texture logoTex = game.getAssetManager().getTexture(AssetManager.TITLE_LOGO);
-        if (logoTex == null) {
-            // Fallback текстом с локализацией
-            String title = I18n.t("menu.title");
+    private void drawTitle(SpriteBatch batch,float delta) {
 
-            // Сохраняем текущий масштаб
-            float oldScaleX = titleFont.getData().scaleX;
-            float oldScaleY = titleFont.getData().scaleY;
+        String lang = I18n.lang(); // "ru" / "en"
+        String logoKey = "en".equalsIgnoreCase(lang) ? TILE_EN : TILE_RU;
 
-            // Устанавливаем увеличенный масштаб
-            titleFont.getData().setScale(3.0f);
-            layout.setText(titleFont, title);
+        Texture logoTex = game.getAssetManager().getTexture(game.getAssetManager().getTitleLogoKey());
 
-            float titleX = MainGame.VIRTUAL_WIDTH / 2f - layout.width / 2f;
-            float titleY = MainGame.VIRTUAL_HEIGHT - 100f;
 
-            // Тень заголовка
-            titleFont.setColor(0f, 0.3f, 0.5f, 0.7f);
-            titleFont.draw(batch, title, titleX + 3f, titleY - 3f);
+        logoAnimTime += delta;
 
-            // Основной текст заголовка
-            titleFont.setColor(Color.CYAN);
-            titleFont.draw(batch, title, titleX, titleY);
+// синус от -1 до +1 с периодом 1.5с
 
-            // Восстанавливаем масштаб
-            titleFont.getData().setScale(oldScaleX, oldScaleY);
-            titleFont.setColor(Color.WHITE);
-            return;
-        }
 
-        // Рисуем логотип с шейдером
-        float targetWidth = 400f;
-        float scale = targetWidth / logoTex.getWidth();
-        float w = logoTex.getWidth() * scale;
-        float h = logoTex.getHeight() * scale;
+        float pulse = Interpolation.pow5In.apply(MathUtils.sin((logoAnimTime / LOGO_PULSE_PERIOD) * MathUtils.PI2));
+        float scale = (LOGO_BASE_SCALE + LOGO_PULSE_AMPLITUDE * pulse) ;
 
-        float drawX = MainGame.VIRTUAL_WIDTH / 2f - w / 2f;
-        float drawY = MainGame.VIRTUAL_HEIGHT - 100f - h;
+// Размер логотипа на экране (пример — подстройте под ваш текущий расчёт)
+        float logoW = MainGame.VIRTUAL_WIDTH * 0.95f;
+        float aspect = (float) logoTex.getHeight() / (float) logoTex.getWidth();
+        float logoH = logoW * aspect;
 
-        if (flagShader != null && flagShader.isCompiled()) {
-            batch.setShader(flagShader);
-            flagShader.setUniformf("u_time", shaderTime);
-            flagShader.setUniformf("u_amplitude", 7.0f);
-            flagShader.setUniformf("u_frequency", 15.0f);
-            flagShader.setUniformf("u_speed", 2.5f);
-            flagShader.setUniformMatrix("u_projTrans", batch.getProjectionMatrix());
-            flagShader.setUniformi("u_texture", 0);
-        }
+// Позиция (центр по X)
+        float logoX = (MainGame.VIRTUAL_WIDTH - logoW) / 2f;
+        float logoY = MainGame.VIRTUAL_HEIGHT - logoH - 50f;
 
-        batch.draw(logoTex, drawX, drawY, w, h);
-        batch.setShader(null);
+// ВАЖНО: origin в центре, чтобы масштаб шел из центра
+        batch.draw(
+            logoTex,
+            logoX, logoY,
+            logoW / 2f, logoH / 2f,     // originX, originY
+            logoW, logoH,               // width, height
+            scale, scale,               // scaleX, scaleY
+            0f,                         // rotation
+            0, 0,
+            logoTex.getWidth(), logoTex.getHeight(),
+            false, false
+        );
     }
 
     private void drawButtons() {
