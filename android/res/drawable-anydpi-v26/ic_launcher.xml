@@ -1,6 +1,81 @@
-<?xml version="1.0" encoding="utf-8"?>
-<adaptive-icon
-        xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/ic_background_color"/>
-    <foreground android:drawable="@drawable/ic_launcher_foreground"/>
-</adaptive-icon>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="512dp"
+    android:height="512dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+
+    <!-- Background shadow (optional) -->
+    <path
+        android:pathData="M0,0 H512 V512 H0 Z"
+        android:fillColor="#ffffff"
+        android:fillAlpha="0" />
+
+    <!-- Skull base -->
+    <path
+        android:pathData="M140,160 C110,220 115,310 160,360 C180,380 200,400 200,420 C205,470 270,500 340,480 C400,460 430,410 425,360 C420,340 435,320 450,290 C480,240 470,170 420,140 C370,110 320,100 270,105 C210,110 160,120 140,160 Z"
+        android:fillColor="#e8d9c5"
+        android:strokeWidth="6"
+        android:strokeColor="#5a4a3a" />
+
+    <!-- Eye sockets (deep black with subtle gradient effect) -->
+    <path
+        android:pathData="M220,280 a40,30 0,1,0 80,0 a40,30 0,1,0 -80,0"
+        android:fillColor="#000000" />
+    <path
+        android:pathData="M340,280 a40,30 0,1,0 80,0 a40,30 0,1,0 -80,0"
+        android:fillColor="#000000" />
+
+    <!-- Nose hole -->
+    <path
+        android:pathData="M300,340 a20,15 0,1,0 40,0 a20,15 0,1,0 -40,0"
+        android:fillColor="#22110a" />
+
+    <!-- Teeth row -->
+    <path
+        android:pathData="M180,410 H440 V450 H180 Z"
+        android:fillColor="#f0e6d8"
+        android:strokeWidth="3"
+        android:strokeColor="#887766" />
+
+    <!-- Individual teeth (metallic look) -->
+    <path android:pathData="M200,410V450" android:strokeWidth="5" android:strokeColor="#aaaaaa" android:strokeLineCap="round"/>
+    <path android:pathData="M240,410V450" android:strokeWidth="5" android:strokeColor="#aaaaaa" android:strokeLineCap="round"/>
+    <path android:pathData="M280,410V450" android:strokeWidth="5" android:strokeColor="#aaaaaa" android:strokeLineCap="round"/>
+    <path android:pathData="M320,410V450" android:strokeWidth="5" android:strokeColor="#aaaaaa" android:strokeLineCap="round"/>
+    <path android:pathData="M360,410V450" android:strokeWidth="5" android:strokeColor="#aaaaaa" android:strokeLineCap="round"/>
+    <path android:pathData="M400,410V450" android:strokeWidth="5" android:strokeColor="#aaaaaa" android:strokeLineCap="round"/>
+
+    <!-- Highlight on skull -->
+    <path
+        android:pathData="M170,300 C190,350 250,380 320,380 C390,380 420,350 430,310 C410,330 380,340 350,340 C280,340 230,320 200,290 C180,270 170,260 170,300 Z"
+        android:fillColor="#fff"
+        android:fillAlpha="0.2" />
+
+    <!-- Bandana -->
+    <path
+        android:pathData="M120,150 C150,80 230,50 310,60 C380,70 440,110 460,170 L460,200 C400,180 340,170 290,170 C230,170 170,180 120,200 Z"
+        android:fillColor="#ff1a1a"
+        android:strokeWidth="8"
+        android:strokeColor="#cc0000" />
+
+    <!-- Knot -->
+    <path
+        android:pathData="M120,200 C100,195 80,210 75,230 C70,250 85,270 105,275 C125,280 145,265 150,245 C155,225 140,205 120,200 Z"
+        android:fillColor="#cc0000"
+        android:strokeWidth="6"
+        android:strokeColor="#660000" />
+
+    <!-- Tail (dynamic wave) -->
+    <path
+        android:pathData="M75,230 C50,240 30,270 40,290 C50,310 80,320 100,300 C80,295 70,280 75,260 C78,245 75,230 75,230 Z"
+        android:fillColor="#ff3333"
+        android:strokeWidth="6"
+        android:strokeColor="#cc0000" />
+
+    <!-- Jaw shadow -->
+    <path
+        android:pathData="M180,410 C200,430 250,440 320,440 C390,440 430,430 440,410 C420,420 390,425 350,425 C280,425 220,420 180,410 Z"
+        android:fillColor="#332211"
+        android:fillAlpha="0.3" />
+
+</vector>

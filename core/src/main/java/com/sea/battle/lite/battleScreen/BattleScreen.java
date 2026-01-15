@@ -10,6 +10,7 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Interpolation;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
@@ -49,6 +50,12 @@ public class BattleScreen implements Screen {
     private static int playerScore = 0;
     private static int opponentScore = 0;
 
+    // Новые поля для системы сложности
+    private static int consecutiveWins = 0;
+    private static int consecutiveLosses = 0;
+    private static float difficultyOverride = -1f; // -1 = auto, 0-1 = forced
+    private static boolean forceMaxDifficulty = false; // Флаг принудительной максимальной сложности
+
     // Game stats / AI
     private GameStatistics stats;
     private AdvancedAI advancedAI = new AdvancedAI();
@@ -67,6 +74,13 @@ public class BattleScreen implements Screen {
     private boolean showStatistics = false;
     private float gameOverTimer = 0f;
 
+
+
+    // Statistics appear animation
+    private static final float STATISTICS_APPEAR_DURATION = 0.5f;
+    private float statisticsAnimTime = 0f;
+    private float statisticsAnimValue = 1f; // 0..1 (Interpolation)
+    private boolean statisticsAnimFinished = true;
     private static final float GAME_OVER_DELAY = 1.5f;
 
     private boolean victorySoundPlayed = false;
@@ -151,6 +165,14 @@ public class BattleScreen implements Screen {
 
         batch = game.getBatch();
 
+        // Применяем настройки сложности перед началом игры
+        applyDifficultySettings();
+
+        System.out.println("=== NEW GAME STARTED ===");
+        System.out.println("Player score: " + playerScore + " | AI score: " + opponentScore);
+        System.out.println("Consecutive wins: " + consecutiveWins + " | Consecutive losses: " + consecutiveLosses);
+        System.out.println("Difficulty override: " + (difficultyOverride >= 0 ? difficultyOverride : "AUTO"));
+
         // Init match
         game_match = new Game_match();
         stats.reset();
@@ -188,7 +210,6 @@ public class BattleScreen implements Screen {
         gameOverTimer = 0f;
         playerTurn = true;
         inputProcessor.updateSelection(-1, -1, false);
-        advancedAI.reset();
 
         // Initial ships string
         updateOpponentShipsString();
@@ -249,6 +270,113 @@ public class BattleScreen implements Screen {
         } else {
             game_match.getPlayerField().auto_ras();
         }
+    }
+
+    // ===== СИСТЕМА СЛОЖНОСТИ =====
+
+    /**
+     * Вычисляет сложность для следующей игры на основе текущих результатов
+     */
+    private void calculateNextGameDifficulty() {
+        int scoreDiff = playerScore - opponentScore;
+
+        System.out.println("\n=== CALCULATING NEXT GAME DIFFICULTY ===");
+        System.out.println("Score diff: " + scoreDiff);
+        System.out.println("Consecutive wins: " + consecutiveWins);
+        System.out.println("Consecutive losses: " + consecutiveLosses);
+
+        // Правило 1: Если игрок выиграл 3 подряд - следующая игра на максимальной сложности
+        if (consecutiveWins >= 3) {
+            difficultyOverride = 0.9f; // EXPERT
+            forceMaxDifficulty = true; // Отключаем адаптивную логику
+            System.out.println("RULE 1: 3+ consecutive wins - forcing EXPERT difficulty (no adaptive)");
+            return;
+        }
+
+        // Правило 2: Если игрок проиграл 3 подряд - снижаем сложность
+        if (consecutiveLosses >= 3) {
+            difficultyOverride = 0.3f; // EASY
+            forceMaxDifficulty = false;
+            System.out.println("RULE 2: 3+ consecutive losses - forcing EASY difficulty");
+            return;
+        }
+
+        // Правило 3: Если счёт почти равный (разница 1) в пользу игрока - максимальная сложность
+        if (scoreDiff == 1) {
+            difficultyOverride = 0.9f; // EXPERT
+            forceMaxDifficulty = true; // Отключаем адаптивную логику
+            System.out.println("RULE 3: Score diff +1 for player - forcing EXPERT difficulty (no adaptive)");
+            return;
+        }
+
+        // Правило 4: Если игрок проигрывает по счёту - средняя сложность
+        if (scoreDiff < 0) {
+            difficultyOverride = 0.5f; // MEDIUM
+            forceMaxDifficulty = false;
+            System.out.println("RULE 4: Player is losing - forcing MEDIUM difficulty");
+            return;
+        }
+
+        // Правило 5: Если игрок выигрывает с большим отрывом - увеличиваем сложность
+        if (scoreDiff >= 2) {
+            difficultyOverride = 0.7f; // HARD
+            forceMaxDifficulty = false;
+            System.out.println("RULE 5: Player winning by 2+ - forcing HARD difficulty");
+            return;
+        }
+
+        // По умолчанию - авто режим (MEDIUM)
+        difficultyOverride = -1f;
+        forceMaxDifficulty = false;
+        System.out.println("RULE DEFAULT: Using AUTO difficulty (MEDIUM)");
+    }
+
+    /**
+     * Применяет настройки сложности к AI перед началом игры
+     */
+    private void applyDifficultySettings() {
+        advancedAI.reset();
+
+        if (difficultyOverride >= 0) {
+            // Применяем принудительную сложность
+            if (difficultyOverride >= 0.85f) {
+                advancedAI.setDifficulty(AdvancedAI.Difficulty.EXPERT);
+                if (forceMaxDifficulty) {
+                    // Фиксируем сложность на максимуме, отключая адаптацию
+                    advancedAI.setAdaptiveDifficulty(0.95f);
+                    advancedAI.disableAdaptiveLogic();
+                }
+                System.out.println("Applied: EXPERT difficulty" + (forceMaxDifficulty ? " (FIXED, no adaptive)" : ""));
+            } else if (difficultyOverride >= 0.65f) {
+                advancedAI.setDifficulty(AdvancedAI.Difficulty.HARD);
+                advancedAI.enableAdaptiveLogic();
+                System.out.println("Applied: HARD difficulty");
+            } else if (difficultyOverride >= 0.35f) {
+                advancedAI.setDifficulty(AdvancedAI.Difficulty.MEDIUM);
+                advancedAI.enableAdaptiveLogic();
+                System.out.println("Applied: MEDIUM difficulty");
+            } else {
+                advancedAI.setDifficulty(AdvancedAI.Difficulty.EASY);
+                advancedAI.enableAdaptiveLogic();
+                System.out.println("Applied: EASY difficulty");
+            }
+        } else {
+            // Авто режим - по умолчанию MEDIUM
+            advancedAI.setDifficulty(AdvancedAI.Difficulty.MEDIUM);
+            advancedAI.enableAdaptiveLogic();
+            System.out.println("Applied: AUTO difficulty (MEDIUM)");
+        }
+    }
+
+    /**
+     * Сбрасывает счётчики серий (например, при возврате в меню)
+     */
+    public static void resetStreaks() {
+        consecutiveWins = 0;
+        consecutiveLosses = 0;
+        difficultyOverride = -1f;
+        forceMaxDifficulty = false;
+        System.out.println("Streaks reset to zero");
     }
 
     // ===== UI build =====
@@ -466,6 +594,14 @@ public class BattleScreen implements Screen {
             }
         }
 
+
+        // Statistics panel appear animation (0.5s)
+        if (showStatistics && !statisticsAnimFinished) {
+            statisticsAnimTime += delta;
+            float t = Math.min(1f, statisticsAnimTime / STATISTICS_APPEAR_DURATION);
+            statisticsAnimValue = Interpolation.pow5In.apply(t);
+            if (t >= 1f) statisticsAnimFinished = true;
+        }
         if (aiIsThinking && !gameFinished) {
             aiThinkingTimer -= delta;
             if (aiThinkingTimer <= 0) {
@@ -505,10 +641,8 @@ public class BattleScreen implements Screen {
 
         // Overlay on top of UI (game over)
         if (gameFinished) {
-            String continuePrompt = showContinuePrompt ? I18n.t("battle.tap_continue") : "";
-            renderer.renderGameOverOverlay(batch, gameResultMessage, Boolean.parseBoolean(continuePrompt));
+            renderer.renderGameOverOverlay(batch, gameResultMessage, showContinuePrompt);
         }
-
         resetBatchState();
     }
 
@@ -535,14 +669,19 @@ public class BattleScreen implements Screen {
 
     public void performPlayerAttack(int row, int col) {
         if (gameFinished) {
-            if (showContinuePrompt && !showStatistics) {
-                showStatistics = true;
-                handleContinueClick();
-                return;
-            } else {
+            if (showStatistics) {
+                // While the appear animation is playing, ignore taps.
+                if (!statisticsAnimFinished) return;
+
+                showStatistics = false;
                 handleContinueClick();
                 return;
             }
+
+            // Fallback: if statistics were disabled, respect the old delay.
+            if (!showContinuePrompt) return;
+            handleContinueClick();
+            return;
         }
 
         if (row >= 0 && col >= 0 && playerTurn && !aiIsThinking && !gameFinished) {
@@ -736,6 +875,7 @@ public class BattleScreen implements Screen {
     }
 
     private void checkGameEnd() {
+        System.out.println(advancedAI.getDifficulty());
         if (gameFinished) return;
 
         game_match.getPlayerField().search_dead_ships();
@@ -751,11 +891,31 @@ public class BattleScreen implements Screen {
                 playerScore++;
                 stats.setPlayerWon(true);
                 gameResultMessage = I18n.t("battle.result.victory_ex");
+
+                // Обновляем счётчики серий
+                consecutiveWins++;
+                consecutiveLosses = 0;
+
+                System.out.println("=== PLAYER WON! ===");
+                System.out.println("Consecutive wins now: " + consecutiveWins);
+                System.out.println("Score: " + playerScore + " - " + opponentScore);
+
             } else {
                 opponentScore++;
                 stats.setPlayerWon(false);
                 gameResultMessage = I18n.t("battle.result.defeat_ex");
+
+                // Обновляем счётчики серий
+                consecutiveLosses++;
+                consecutiveWins = 0;
+
+                System.out.println("=== AI WON! ===");
+                System.out.println("Consecutive losses now: " + consecutiveLosses);
+                System.out.println("Score: " + playerScore + " - " + opponentScore);
             }
+
+            // Рассчитываем сложность для следующей игры
+            calculateNextGameDifficulty();
 
             stats.updateFinalStats(game_match.getPlayerField(), game_match.getOpponentField());
 
@@ -763,6 +923,11 @@ public class BattleScreen implements Screen {
             gameOverTimer = 0f;
             showContinuePrompt = false;
             showStatistics = true;
+
+            // reset statistics animation
+            statisticsAnimTime = 0f;
+            statisticsAnimValue = 0f;
+            statisticsAnimFinished = false;
 
             playerTurn = true;
             inputProcessor.updateSelection(-1, -1, false);
@@ -872,6 +1037,9 @@ public class BattleScreen implements Screen {
         gameResultMessage = "";
         showContinuePrompt = false;
         showStatistics = false;
+        statisticsAnimTime = 0f;
+        statisticsAnimValue = 1f;
+        statisticsAnimFinished = true;
         gameOverTimer = 0f;
         pause = 0;
 
@@ -923,6 +1091,14 @@ public class BattleScreen implements Screen {
 
     public GameStatistics getGameStatistics() {
         return stats;
+    }
+
+    public float getStatisticsAnimValue() {
+        return statisticsAnimValue;
+    }
+
+    public boolean isStatisticsAnimFinished() {
+        return statisticsAnimFinished;
     }
 
     // ===== Screen lifecycle =====

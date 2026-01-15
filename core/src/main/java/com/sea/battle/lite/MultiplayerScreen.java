@@ -56,6 +56,8 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     private final BitmapFont font;
     private final BitmapFont titleFont;
 
+
+    private Texture menuButtonBgTex; // button.png background
     // UI
     private Stage uiStage;
     private Skin uiSkin;
@@ -185,6 +187,8 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         this.font = assets.getFont("normal");
         this.titleFont = assets.getFont("title");
 
+
+        this.menuButtonBgTex = assets.getTexture(AssetManager.MENU_BUTTON_BG);
         this.connectedIcon = assets.getTexture(AssetManager.CONNECT);
         this.disconnectedIcon = assets.getTexture(AssetManager.MUTE);
         this.connectingIcon = assets.getTexture(AssetManager.WATER);
@@ -247,7 +251,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     }
 
     private void initUI() {
-        uiStage = new Stage();
+        uiStage = new Stage(game.getViewport(), batch);
         uiSkin = new Skin();
 
         TextField.TextFieldStyle style = new TextField.TextFieldStyle();
@@ -266,16 +270,16 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     }
 
     private void createButtons() {
-        float buttonWidth = MainGame.VIRTUAL_WIDTH * 0.85f;
-        float buttonHeight = 70;
-        float spacing = 18f;
+        // Nick input (keep wide)
+        float inputWidth  = MainGame.VIRTUAL_WIDTH * 0.85f;
+        float inputHeight = 70f;
 
-        // Nick input
-        float inputX = MainGame.VIRTUAL_WIDTH / 2f - buttonWidth / 2f;
+        float inputX = MainGame.VIRTUAL_WIDTH / 2f - inputWidth / 2f;
         float inputY = MainGame.VIRTUAL_HEIGHT - 320f;
+
         nameInputField = new TextField(currentPlayerName, uiSkin, "default");
         nameInputField.setPosition(inputX, inputY);
-        nameInputField.setSize(buttonWidth, buttonHeight);
+        nameInputField.setSize(inputWidth, inputHeight);
         nameInputField.setMaxLength(20);
         nameInputField.setMessageText(I18n.t("mp.nickname_hint"));
         nameInputField.setAlignment(Align.center);
@@ -291,40 +295,44 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         uiStage.addActor(nameInputField);
 
         // Network indicator
-        float indicatorSize = 80;
-        float margin = 50;
+        float indicatorSize = 80f;
+        float margin = 50f;
         networkIndicator = new SimpleButton(
             MainGame.VIRTUAL_WIDTH - indicatorSize - margin,
             MainGame.VIRTUAL_HEIGHT - indicatorSize - margin,
             indicatorSize, indicatorSize, ""
         );
 
-        // Bottom buttons
+        // Bottom buttons (~380x90, like MainMenu proportions)
+        float buttonWidth  = Math.min(380f, MainGame.VIRTUAL_WIDTH * 0.85f);
+        float buttonHeight = 90f;
+        float spacing = 20f;
+
+        float bx = MainGame.VIRTUAL_WIDTH / 2f - buttonWidth / 2f;
+
         float backY = 80f;
         float playY = backY + buttonHeight + spacing;
         float findY = playY + buttonHeight + spacing;
 
         findOpponentButton = new SimpleButton(
-            MainGame.VIRTUAL_WIDTH / 2f - buttonWidth / 2f,
-            findY,
+            bx, findY,
             buttonWidth, buttonHeight,
             I18n.t("mp.btn.find_opponent")
         );
 
         playWithFriendButton = new SimpleButton(
-            MainGame.VIRTUAL_WIDTH / 2f - buttonWidth / 2f,
-            playY,
+            bx, playY,
             buttonWidth, buttonHeight,
             I18n.t("mp.btn.play_with_friend")
         );
 
         backButton = new SimpleButton(
-            MainGame.VIRTUAL_WIDTH / 2f - buttonWidth / 2f,
-            backY,
+            bx, backY,
             buttonWidth, buttonHeight,
             I18n.t("common.back_to_menu")
         );
     }
+
 
     private void updateLocalizedTexts() {
         if (findOpponentButton != null) findOpponentButton.text = I18n.t("mp.btn.find_opponent");
@@ -779,6 +787,13 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         connectionTimer += delta * CONNECTION_ANIMATION_SPEED;
         uiStage.act(delta);
 
+        // Button press-scale animation (like MainMenuScreen)
+        if (networkIndicator != null) networkIndicator.update(delta);
+        if (findOpponentButton != null) findOpponentButton.update(delta);
+        if (playWithFriendButton != null) playWithFriendButton.update(delta);
+        if (backButton != null) backButton.update(delta);
+
+
         Gdx.gl.glClearColor(0.05f, 0.05f, 0.1f, 1);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
 
@@ -885,39 +900,92 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     }
 
     private void drawButtons() {
-        shapeRenderer.setProjectionMatrix(game.getCamera().combined);
-
         boolean connected = (staticConnectionState == ConnectionState.CONNECTED);
 
-        drawEnhancedButton(findOpponentButton,
-            connected ? new Color(0.2f, 0.5f, 0.2f, 0.95f) : new Color(0.4f, 0.4f, 0.4f, 0.95f),
-            connected);
+        batch.setProjectionMatrix(game.getCamera().combined);
 
-        drawEnhancedButton(playWithFriendButton,
-            connected ? new Color(0.2f, 0.4f, 0.7f, 0.95f) : new Color(0.4f, 0.4f, 0.4f, 0.95f),
-            connected);
+        // Fallback: if texture not loaded, use old shape buttons
+        if (menuButtonBgTex == null) {
+            shapeRenderer.setProjectionMatrix(game.getCamera().combined);
 
-        drawEnhancedButton(backButton,
-            new Color(0.5f, 0.2f, 0.2f, 0.95f),
-            true);
+            drawEnhancedButton(findOpponentButton,
+                connected ? new Color(0.2f, 0.5f, 0.2f, 0.95f) : new Color(0.4f, 0.4f, 0.4f, 0.95f),
+                connected);
+
+            drawEnhancedButton(playWithFriendButton,
+                connected ? new Color(0.2f, 0.4f, 0.7f, 0.95f) : new Color(0.4f, 0.4f, 0.4f, 0.95f),
+                connected);
+
+            drawEnhancedButton(backButton,
+                new Color(0.5f, 0.2f, 0.2f, 0.95f),
+                true);
+
+            batch.begin();
+            Color disabledText = new Color(0.75f, 0.75f, 0.75f, 1f);
+            drawButtonTextCentered(findOpponentButton, connected ? Color.WHITE : disabledText, 1.4f);
+            drawButtonTextCentered(playWithFriendButton, connected ? Color.WHITE : disabledText, 1.4f);
+            drawButtonTextCentered(backButton, Color.WHITE, 1.4f);
+            batch.end();
+            return;
+        }
 
         batch.begin();
-        drawButtonTextCentered(findOpponentButton, connected ? Color.WHITE : Color.GRAY, 1.4f);
-        drawButtonTextCentered(playWithFriendButton, connected ? Color.WHITE : Color.GRAY, 1.4f);
+
+        drawTexturedMenuButton(findOpponentButton, connected);
+        drawTexturedMenuButton(playWithFriendButton, connected);
+        drawTexturedMenuButton(backButton, true);
+
+        Color disabledText = new Color(0.75f, 0.75f, 0.75f, 1f);
+        drawButtonTextCentered(findOpponentButton, connected ? Color.WHITE : disabledText, 1.4f);
+        drawButtonTextCentered(playWithFriendButton, connected ? Color.WHITE : disabledText, 1.4f);
         drawButtonTextCentered(backButton, Color.WHITE, 1.4f);
+
         batch.end();
     }
 
+    private void drawTexturedMenuButton(SimpleButton button, boolean enabled) {
+        if (button == null || menuButtonBgTex == null) return;
+
+        float x = button.x + button.getOffsetX();
+        float y = button.y + button.getOffsetY();
+        float w = button.getScaledWidth();
+        float h = button.getScaledHeight();
+
+        float alpha;
+        if (!enabled) {
+            alpha = 0.55f;
+        } else if (button.isPressed) {
+            alpha = 0.80f;
+        } else if (button.isHovered) {
+            alpha = 1.00f;
+        } else {
+            alpha = 0.95f;
+        }
+
+        float tint = enabled ? 1f : 0.70f;
+        batch.setColor(tint, tint, tint, alpha);
+        batch.draw(menuButtonBgTex, x, y, w, h);
+        batch.setColor(Color.WHITE);
+    }
+
+
     private void drawButtonTextCentered(SimpleButton button, Color textColor, float desiredScale) {
         if (button == null || font == null) return;
+
         String text = (button.text == null) ? "" : button.text;
 
         final Color oldColor = font.getColor().cpy();
         final float oldScaleX = font.getData().scaleX;
         final float oldScaleY = font.getData().scaleY;
 
+        // account press scale offsets
+        float bx = button.x + button.getOffsetX();
+        float by = button.y + button.getOffsetY();
+        float bw = button.getScaledWidth();
+        float bh = button.getScaledHeight();
+
         final float padding = 22f;
-        final float maxWidth = Math.max(10f, button.width - padding * 2f);
+        final float maxWidth = Math.max(10f, bw - padding * 2f);
 
         float scale = desiredScale;
         font.getData().setScale(scale);
@@ -929,8 +997,8 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             glyphLayout.setText(font, text);
         }
 
-        float x = button.x + (button.width - glyphLayout.width) / 2f;
-        float y = button.y + (button.height + glyphLayout.height) / 2f;
+        float x = bx + (bw - glyphLayout.width) / 2f;
+        float y = by + (bh + glyphLayout.height) / 2f;
 
         font.setColor(textColor);
         font.draw(batch, text, x, y);
@@ -938,6 +1006,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         font.getData().setScale(oldScaleX, oldScaleY);
         font.setColor(oldColor);
     }
+
 
     private void drawEnhancedButton(SimpleButton button, Color baseColor, boolean enabled) {
         if (button == null) return;
@@ -1289,3 +1358,4 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         }
     }
 }
+

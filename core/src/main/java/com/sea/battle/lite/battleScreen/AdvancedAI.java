@@ -51,6 +51,9 @@ public class AdvancedAI {
     private int totalShots = 0;
     private int shipsDestroyed = 0;
 
+    // Новые поля для управления адаптивной логикой
+    private boolean adaptiveLogicEnabled = true;
+
     public AdvancedAI() {
         System.out.println("AdvancedAI created. Difficulty: " + difficulty.name);
     }
@@ -85,6 +88,8 @@ public class AdvancedAI {
         return target;
     }
 
+
+
     private Coordinates randomSearch(Cell[][] field) {
         int attempts = 0;
         while (attempts < 100) {
@@ -97,7 +102,7 @@ public class AdvancedAI {
                 float chance = MathUtils.random();
                 // Prefer occupied cells on higher difficulty
                 if ((cell.getTip() == CELL_TYPE.UNOPENED_OCCUPIED && chance < adaptiveDifficulty) ||
-                        (cell.getTip() == CELL_TYPE.UNOPENED && chance >= (1 - adaptiveDifficulty))) {
+                    (cell.getTip() == CELL_TYPE.UNOPENED && chance >= (1 - adaptiveDifficulty))) {
                     return coord;
                 }
             }
@@ -126,12 +131,12 @@ public class AdvancedAI {
         }
         Coordinates nextTarget = new Coordinates();
         nextTarget.setXY((byte) (lastHit.getX() + destroyDirection[0]),
-                (byte) (lastHit.getY() + destroyDirection[1]));
+            (byte) (lastHit.getY() + destroyDirection[1]));
         if (isValidTarget(nextTarget, field)) {
             return nextTarget;
         }
         nextTarget.setXY((byte) (hitCells.first().getX() - destroyDirection[0]),
-                (byte) (hitCells.first().getY() - destroyDirection[1]));
+            (byte) (hitCells.first().getY() - destroyDirection[1]));
         if (isValidTarget(nextTarget, field)) {
             return nextTarget;
         }
@@ -151,7 +156,6 @@ public class AdvancedAI {
         lastHit = null;
         destroyDirectionFound = false;
         shipsDestroyed++;
-     //   System.out.println("Ship destroyed! Total destroyed: " + shipsDestroyed);
         return randomSearch(field);
     }
 
@@ -238,7 +242,7 @@ public class AdvancedAI {
         }
         Cell cell = field[x][y];
         return cell.getTip() == CELL_TYPE.UNOPENED ||
-                cell.getTip() == CELL_TYPE.UNOPENED_OCCUPIED;
+            cell.getTip() == CELL_TYPE.UNOPENED_OCCUPIED;
     }
 
     private Coordinates validateAndAdjustTarget(Coordinates target, Cell[][] field) {
@@ -261,11 +265,20 @@ public class AdvancedAI {
         return null;
     }
 
+    // Модифицированный метод updateAdaptiveDifficulty с поддержкой отключения адаптивной логики
     private void updateAdaptiveDifficulty() {
+        // Если адаптивная логика отключена, сохраняем максимальную сложность
+        if (!adaptiveLogicEnabled) {
+            adaptiveDifficulty = 0.95f; // Фиксированный максимум
+            return;
+        }
+
+        // Оригинальная логика адаптации
         float gameProgress = Math.min(1.0f, movesCount / 50.0f);
         float scoreDifference = (playerHits - aiHits) / 10.0f;
         adaptiveDifficulty = difficulty.value;
         adaptiveDifficulty += scoreDifference * -0.1f;
+
         if (gameProgress > 0.3f && gameProgress < 0.7f) {
             adaptiveDifficulty += 0.15f;
         }
@@ -273,10 +286,12 @@ public class AdvancedAI {
             adaptiveDifficulty -= 0.1f;
         }
         adaptiveDifficulty = MathUtils.clamp(adaptiveDifficulty, 0.1f, 0.9f);
+
         if (movesCount % 15 == 0) {
             System.out.println("Move " + movesCount +
-                    " | Difficulty: " + difficulty.name +
-                    " (" + String.format("%.0f", adaptiveDifficulty * 100) + "%)");
+                " | Difficulty: " + difficulty.name +
+                " (" + String.format("%.0f", adaptiveDifficulty * 100) + "%)" +
+                (adaptiveLogicEnabled ? "" : " [ADAPTIVE DISABLED]"));
         }
     }
 
@@ -293,14 +308,11 @@ public class AdvancedAI {
             if (cell.getTip() == CELL_TYPE.OPEN_WOUND) {
                 if (currentState == AIState.RANDOM_SEARCH) {
                     currentState = AIState.HUNTING;
-           //         System.out.println("Hit! Switching to hunting mode");
                 } else if (currentState == AIState.HUNTING && hitCells.size >= 2) {
                     currentState = AIState.DESTROYING;
-              //      System.out.println("Second hit! Determining direction");
                 }
             } else if (cell.getTip() == CELL_TYPE.OPEN_DEATH) {
                 currentState = AIState.FINISHING;
-          //      System.out.println("Ship sunk! Finishing off");
             }
         } else {
             System.out.println("Miss");
@@ -311,12 +323,10 @@ public class AdvancedAI {
         playerHits++;
     }
 
-    // ⚠️ Метод updateScores УДАЛЁН — его нет в оригинальном AdvancedAI
-
     public void setDifficulty(Difficulty difficulty) {
         this.difficulty = difficulty;
         this.adaptiveDifficulty = difficulty.value;
-     //   System.out.println("Difficulty set to: " + difficulty.name);
+        System.out.println("Difficulty set to: " + difficulty.name);
     }
 
     public Difficulty getDifficulty() {
@@ -341,12 +351,13 @@ public class AdvancedAI {
         successfulHits = 0;
         totalShots = 0;
         shipsDestroyed = 0;
-     //   System.out.println("AI reset");
+        // Восстанавливаем адаптивную логику по умолчанию
+        adaptiveLogicEnabled = true;
+        System.out.println("AI reset (adaptive logic enabled by default)");
     }
 
     // Smart ship placement
     public void placeShipsSmartly(Field field) {
-      //  System.out.println("AdvancedAI placing ships...");
         field.clear_field();
         placeShipOfSize(field, 4);
         placeShipOfSize(field, 3);
@@ -358,7 +369,6 @@ public class AdvancedAI {
         placeShipOfSize(field, 1);
         placeShipOfSize(field, 1);
         placeShipOfSize(field, 1);
-     //   System.out.println("Ships placed. Total ships: " + field.getShipCount());
     }
 
     private void placeShipOfSize(Field field, int size) {
@@ -396,5 +406,41 @@ public class AdvancedAI {
 
     public float getAccuracy() {
         return totalShots > 0 ? (float) aiHits / totalShots : 0;
+    }
+
+    // Новые методы для управления адаптивной логикой
+
+    /**
+     * Отключает адаптивную логику - AI будет играть на фиксированной максимальной сложности
+     */
+    public void disableAdaptiveLogic() {
+        adaptiveLogicEnabled = false;
+        adaptiveDifficulty = 0.95f; // Фиксируем на максимуме
+        System.out.println("AI adaptive logic DISABLED - playing at fixed maximum difficulty (95%)");
+    }
+
+    /**
+     * Включает адаптивную логику - AI будет адаптироваться по ходу игры
+     */
+    public void enableAdaptiveLogic() {
+        adaptiveLogicEnabled = true;
+        System.out.println("AI adaptive logic ENABLED");
+    }
+
+    /**
+     * Принудительно устанавливает уровень сложности (0.0 - 1.0)
+     * @param value уровень сложности от 0.0 (очень легко) до 1.0 (очень сложно)
+     */
+    public void setAdaptiveDifficulty(float value) {
+        this.adaptiveDifficulty = MathUtils.clamp(value, 0.1f, 1.0f);
+        System.out.println("AI adaptive difficulty set to: " + String.format("%.0f", adaptiveDifficulty * 100) + "%");
+    }
+
+    /**
+     * Проверяет, включена ли адаптивная логика
+     * @return true если адаптивная логика включена
+     */
+    public boolean isAdaptiveLogicEnabled() {
+        return adaptiveLogicEnabled;
     }
 }
