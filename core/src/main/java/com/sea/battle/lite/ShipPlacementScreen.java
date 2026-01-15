@@ -11,19 +11,24 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.math.Interpolation;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.Touchable;
+import com.badlogic.gdx.scenes.scene2d.actions.Actions;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
+import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
+import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.viewport.Viewport;
 import com.sea.battle.lite.battleScreen.BattleScreen;
@@ -42,12 +47,14 @@ public class ShipPlacementScreen implements Screen {
 
     private static final boolean DEBUG_UI = false;
 
-    private final MainGame game;
+    // IMPORTANT: keep accessible for subclasses if needed
+    protected final MainGame game;
+
     private Viewport viewport;
 
     private BitmapFont font;
     private BitmapFont titleFont;
-    private GlyphLayout layout;
+    private final GlyphLayout layout = new GlyphLayout();
     private ShapeRenderer shapeRenderer;
 
     private Texture shipCellTexture;
@@ -64,6 +71,7 @@ public class ShipPlacementScreen implements Screen {
     private Label errorLabel;
     private Label instructionsLabel;
 
+    // buttons requested
     private TextButton autoArrangeBtn;
     private TextButton startBattleBtn;
     private TextButton backBtn;
@@ -105,21 +113,26 @@ public class ShipPlacementScreen implements Screen {
     private boolean validPlacement = true;
     private String placementError = "";
 
-    // Saved placement (как было)
+    // ===== Saved placement API (BattleScreen relies on these) =====
     public static ArrayList<Ship> lastPlacement = null;
     private final boolean shouldRestorePlacement;
 
     private static final Color FIELD_BG_COLOR = new Color(0.05f, 0.05f, 0.15f, 0.9f);
-    private static final Color GRID_COLOR = new Color(0.4f, 0.4f, 0.6f, 1);
+    private static final Color GRID_COLOR = new Color(0.4f, 0.4f, 0.6f, 1f);
 
     public ShipPlacementScreen(MainGame game) {
         this(game, true);
     }
 
+    // BattleScreen calls new ShipPlacementScreen(game, true)
     public ShipPlacementScreen(MainGame game, boolean restorePlacement) {
         this.game = game;
         this.shouldRestorePlacement = restorePlacement;
         initialize();
+    }
+
+    public MainGame getGame() {
+        return game;
     }
 
     private void initialize() {
@@ -131,7 +144,6 @@ public class ShipPlacementScreen implements Screen {
         shipCellTexture = assets.getTexture(AssetManager.SHIP_CELL);
         openFreeTexture = assets.getTexture(AssetManager.OPEN_FREE);
 
-        layout = new GlyphLayout();
         shapeRenderer = new ShapeRenderer();
 
         placementField = new Field();
@@ -139,49 +151,18 @@ public class ShipPlacementScreen implements Screen {
 
         viewport = game.getViewport();
 
-        // Размер поля под UI
+        // Size field for UI
         calculateFieldSizeForUi();
 
-        // Расстановка
+        // Placement
         if (shouldRestorePlacement && hasSavedPlacement()) {
             restoreLastPlacement();
         } else {
             autoArrangeShips();
         }
 
-        // Инициализируем статус сообщение с локализацией
+        // init localized text
         updateLocalizedTexts();
-    }
-
-    private void updateLocalizedTexts() {
-        statusMessage = I18n.t("placement.status.place_ships");
-
-        if (statusLabel != null) {
-            statusLabel.setText(statusMessage);
-        }
-        if (titleLabel != null) {
-            titleLabel.setText(I18n.t("placement.title"));
-        }
-        if (autoArrangeBtn != null) {
-            autoArrangeBtn.setText(I18n.t("placement.btn.auto_arrange"));
-        }
-        if (startBattleBtn != null) {
-            startBattleBtn.setText(I18n.t("placement.btn.start_battle"));
-        }
-        if (backBtn != null) {
-            backBtn.setText(I18n.t("common.back_to_menu"));
-        }
-        if (instructionsLabel != null) {
-            updateInstructionsText();
-        }
-    }
-
-    private void updateInstructionsText() {
-        String instructions = (selectedShip != null && selectedShip.size > 1)
-            ? I18n.t("placement.hint.drag_tap_autofind")
-            : I18n.t("placement.hint.drag_tap");
-
-        instructionsLabel.setText(instructions);
     }
 
     // =========================
@@ -224,8 +205,32 @@ public class ShipPlacementScreen implements Screen {
             placedShips.add(s);
         }
 
-        updateFieldFromShips(); // пересоберем матрицу и проверим валидность
+        updateFieldFromShips();
         statusMessage = I18n.t("placement.status.restored");
+        checkPlacementValidity();
+    }
+
+    // =========================
+    // Localization
+    // =========================
+    private void updateLocalizedTexts() {
+        statusMessage = I18n.t("placement.status.place_ships");
+
+        if (titleLabel != null) titleLabel.setText(I18n.t("placement.title"));
+        if (statusLabel != null) statusLabel.setText(statusMessage);
+
+        if (autoArrangeBtn != null) autoArrangeBtn.setText(I18n.t("placement.btn.auto_arrange"));
+        if (startBattleBtn != null) startBattleBtn.setText(I18n.t("placement.btn.start_battle"));
+        if (backBtn != null) backBtn.setText(I18n.t("common.back_to_menu"));
+
+        if (instructionsLabel != null) updateInstructionsText();
+    }
+
+    private void updateInstructionsText() {
+        String instructions = (selectedShip != null && selectedShip.size > 1)
+            ? I18n.t("placement.hint.drag_tap_autofind")
+            : I18n.t("placement.hint.drag_tap");
+        instructionsLabel.setText(instructions);
     }
 
     // =========================
@@ -235,12 +240,12 @@ public class ShipPlacementScreen implements Screen {
         int vw = MainGame.VIRTUAL_WIDTH;
         int vh = MainGame.VIRTUAL_HEIGHT;
 
-        int reservedTop = 90; // заголовок
+        int reservedTop = 90; // title
         int reservedBottom =
-            58 * 3 + 12 * 2 + 20 // кнопки+пробелы+отступ
-                + 30 + 22            // status + error
-                + 26 + 10            // instructions + зазор
-                + 30;                // safety
+            90 * 3 + 12 * 2 + 20
+                + 30 + 22
+                + 26 + 10
+                + 30;         // safety
 
         int availableH = vh - reservedTop - reservedBottom;
         int availableW = vw - 40;
@@ -319,13 +324,9 @@ public class ShipPlacementScreen implements Screen {
 
         boolean ok = true;
         for (Ship ship : placedShips) {
-            // add_ship_on_field может вернуть false — фиксируем
-            if (!placementField.add_ship_on_field(ship)) {
-                ok = false;
-            }
+            if (!placementField.add_ship_on_field(ship)) ok = false;
         }
 
-        // Валидность по правилам морского боя
         checkPlacementValidity();
 
         if (!ok) {
@@ -355,7 +356,6 @@ public class ShipPlacementScreen implements Screen {
                 int br = b.orientation_horizontal ? b.x : b.x + j;
                 int bc = b.orientation_horizontal ? b.y + j : b.y;
 
-                // touching rule: abs <= 1 in both directions (includes diagonal)
                 if (Math.abs(ar - br) <= 1 && Math.abs(ac - bc) <= 1) {
                     return true;
                 }
@@ -369,9 +369,7 @@ public class ShipPlacementScreen implements Screen {
 
         for (Ship other : placedShips) {
             if (other == ship) continue;
-            if (shipsOverlapOrTouchAt(ship, gx, gy, horizontal, other)) {
-                return false;
-            }
+            if (shipsOverlapOrTouchAt(ship, gx, gy, horizontal, other)) return false;
         }
         return true;
     }
@@ -391,7 +389,6 @@ public class ShipPlacementScreen implements Screen {
         for (Ship ship : placedShips) {
             if (ship.size < 1 || ship.size > 4) {
                 validPlacement = false;
-                // Используем String.format с правильным ключом
                 placementError = String.format(I18n.t("placement.error.invalid_ship_size"), ship.size);
                 allShipsPlaced = false;
                 return;
@@ -401,14 +398,12 @@ public class ShipPlacementScreen implements Screen {
 
         if (shipCounts[4] != 1 || shipCounts[3] != 2 || shipCounts[2] != 3 || shipCounts[1] != 4) {
             validPlacement = false;
-            // Используем String.format с правильным ключом
             placementError = String.format(I18n.t("placement.error.wrong_composition"),
                 shipCounts[4], shipCounts[3], shipCounts[2], shipCounts[1]);
             allShipsPlaced = false;
             return;
         }
 
-        // Bounds + touching rules for all ships
         for (Ship ship : placedShips) {
             if (!isInBounds(ship, ship.x, ship.y, ship.orientation_horizontal)) {
                 validPlacement = false;
@@ -436,9 +431,10 @@ public class ShipPlacementScreen implements Screen {
     }
 
     // =========================
-    // UI build
+    // UI build (Scene2D)
     // =========================
     private void buildUi() {
+        // 1x1 white (for fallback drawables)
         Pixmap pm = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
         pm.setColor(Color.WHITE);
         pm.fill();
@@ -451,20 +447,42 @@ public class ShipPlacementScreen implements Screen {
         if (font == null) font = new BitmapFont();
         if (titleFont == null) titleFont = font;
 
-        // Создаем стили БЕЗ предварительного масштабирования
-        Label.LabelStyle titleStyle = new Label.LabelStyle(titleFont, new Color(0.1f, 0.8f, 1f, 1f));
-        Label.LabelStyle normalStyle = new Label.LabelStyle(font, Color.WHITE);
-        skin.add("title", titleStyle);
-        skin.add("normal", normalStyle);
+        // Label styles
+        skin.add("title", new Label.LabelStyle(titleFont, new Color(0.1f, 0.8f, 1f, 1f)));
+        skin.add("normal", new Label.LabelStyle(font, Color.WHITE));
 
+        // ===== IMPORTANT FIX: register TextButton style with name "btn" =====
         TextButton.TextButtonStyle btnStyle = new TextButton.TextButtonStyle();
         btnStyle.font = font;
-        btnStyle.font.getData().setScale(1.5f);
         btnStyle.fontColor = Color.WHITE;
-        btnStyle.up = skin.newDrawable("white", new Color(0.2f, 0.2f, 0.4f, 0.95f));
-        btnStyle.down = skin.newDrawable("white", new Color(0.1f, 0.1f, 0.3f, 0.95f));
-        btnStyle.over = skin.newDrawable("white", new Color(0.25f, 0.25f, 0.5f, 0.95f));
+        btnStyle.disabledFontColor = new Color(1f, 1f, 1f, 0.6f);
+
+        // Use same background as MainMenuScreen (button.png)
+        Texture btnTex = game.getAssetManager().getTexture(AssetManager.MENU_BUTTON_BG);
+
+        if (btnTex != null) {
+            TextureRegion region = new TextureRegion(btnTex);
+
+            Drawable up = new TextureRegionDrawable(region);
+            Drawable over = new TextureRegionDrawable(region).tint(new Color(1f, 1f, 1f, 1f));
+            Drawable down = new TextureRegionDrawable(region).tint(new Color(1f, 1f, 1f, 0.85f));
+            Drawable disabled = new TextureRegionDrawable(region).tint(new Color(1f, 1f, 1f, 0.55f));
+
+            btnStyle.up = up;
+            btnStyle.over = over;
+            btnStyle.down = down;
+            btnStyle.disabled = disabled;
+        } else {
+            // fallback if texture not loaded
+            btnStyle.up = skin.newDrawable("white", new Color(0.20f, 0.20f, 0.40f, 0.95f));
+            btnStyle.over = skin.newDrawable("white", new Color(0.25f, 0.25f, 0.50f, 0.95f));
+            btnStyle.down = skin.newDrawable("white", new Color(0.12f, 0.12f, 0.30f, 0.95f));
+            btnStyle.disabled = skin.newDrawable("white", new Color(0.20f, 0.20f, 0.40f, 0.55f));
+        }
+
+        // Register under BOTH names (safe)
         skin.add("btn", btnStyle);
+        skin.add("menuBtn", btnStyle);
 
         stage = new Stage(viewport, game.getBatch());
 
@@ -476,12 +494,8 @@ public class ShipPlacementScreen implements Screen {
         stage.setDebugAll(DEBUG_UI);
         if (DEBUG_UI) root.debugAll();
 
-        // Создаем заголовок
         titleLabel = new Label("", skin, "title");
         titleLabel.setAlignment(Align.center);
-
-
-        // УВЕЛИЧИВАЕМ МАСШТАБ ПРЯМО В LABEL
         titleLabel.setFontScale(1.2f);
 
         statusLabel = new Label("", skin, "normal");
@@ -493,36 +507,46 @@ public class ShipPlacementScreen implements Screen {
         instructionsLabel = new Label("", skin, "normal");
         instructionsLabel.setAlignment(Align.center);
         instructionsLabel.setFontScale(0.8f);
+
         autoArrangeBtn = new TextButton("", skin, "btn");
         startBattleBtn = new TextButton("", skin, "btn");
         backBtn = new TextButton("", skin, "btn");
 
-        autoArrangeBtn.addListener(new ClickListener() {
-            @Override public void clicked(InputEvent event, float x, float y) {
-                SoundManager.playButtonClick();
-                autoArrangeShips();
-            }
-        });
+        // Button label scales (optional, keeps readable like main menu)
+        autoArrangeBtn.getLabel().setFontScale(1.15f);
+        startBattleBtn.getLabel().setFontScale(1.15f);
+        backBtn.getLabel().setFontScale(1.15f);
 
-        startBattleBtn.addListener(new ClickListener() {
-            @Override public void clicked(InputEvent event, float x, float y) {
-                SoundManager.playButtonClick();
-                startBattle();
-            }
-        });
+//        autoArrangeBtn.addListener(new ClickListener() {
+//            @Override public void clicked(InputEvent event, float x, float y) {
+//                SoundManager.playButtonClick();
+//                autoArrangeShips();
+//            }
+//        });
+//
+//        startBattleBtn.addListener(new ClickListener() {
+//            @Override public void clicked(InputEvent event, float x, float y) {
+//                SoundManager.playButtonClick();
+//                startBattle();
+//            }
+//        });
+//
+//        backBtn.addListener(new ClickListener() {
+//            @Override public void clicked(InputEvent event, float x, float y) {
+//                SoundManager.playButtonClick();
+//                goBackToMenu();
+//            }
+//        });
 
-        backBtn.addListener(new ClickListener() {
-            @Override public void clicked(InputEvent event, float x, float y) {
-                SoundManager.playButtonClick();
-                goBackToMenu();
-            }
-        });
+        attachScaledClick(autoArrangeBtn, this::autoArrangeShips);
+        attachScaledClick(startBattleBtn, this::startBattle);
+        attachScaledClick(backBtn, this::goBackToMenu);
 
         fieldSlot = new FieldSlot();
         fieldSlot.setTouchable(Touchable.disabled);
         fieldSlot.setSize(fieldWidth, fieldHeight);
 
-        // Размещение элементов
+        // Layout
         root.add(titleLabel).padTop(50).expandX().fillX().height(100).row();
         root.add().expandY().fillY().row();
 
@@ -538,8 +562,8 @@ public class ShipPlacementScreen implements Screen {
         bottom.add(instructionsLabel).height(26).center().padBottom(10).row();
 
         Table buttons = new Table();
-        float bw = MainGame.VIRTUAL_WIDTH * 0.90f;
-        float bh = 58;
+        float bw = Math.min(380f, MainGame.VIRTUAL_WIDTH * 0.92f);
+        float bh = 70f;
 
         buttons.add(autoArrangeBtn).size(bw, bh).row();
         buttons.add().height(12).row();
@@ -553,16 +577,14 @@ public class ShipPlacementScreen implements Screen {
 
         layoutDirty = true;
 
-        // Обновляем тексты после создания UI
         updateLocalizedTexts();
     }
 
     private void updateLayoutPositionsIfNeeded() {
         if (!layoutDirty) return;
 
-        // ВАЖНО: не stage.draw() ради layout.
         root.invalidateHierarchy();
-        root.validate(); // table-layout
+        root.validate();
 
         tmp2.set(0, 0);
         fieldSlot.localToStageCoordinates(tmp2);
@@ -570,6 +592,49 @@ public class ShipPlacementScreen implements Screen {
         fieldStartY = Math.round(tmp2.y);
 
         layoutDirty = false;
+    }
+
+
+    private void attachScaledClick(TextButton btn, Runnable action) {
+        btn.setTransform(true);
+        btn.setOrigin(Align.center);
+
+        final float normal = 1.0f;
+        final float pressed = 0.96f;
+        final float dur = 0.08f;
+
+        btn.addListener(new ClickListener() {
+            @Override
+            public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
+                boolean ok = super.touchDown(event, x, y, pointer, button);
+                if (ok) {
+                    btn.clearActions();
+                    btn.addAction(Actions.scaleTo(pressed, pressed, dur, Interpolation.pow2Out));
+                }
+                return ok;
+            }
+
+            @Override
+            public void touchUp(InputEvent event, float x, float y, int pointer, int button) {
+                super.touchUp(event, x, y, pointer, button);
+                btn.clearActions();
+                btn.addAction(Actions.scaleTo(normal, normal, dur, Interpolation.pow2Out));
+            }
+
+            @Override
+            public void exit(InputEvent event, float x, float y, int pointer, Actor toActor) {
+                super.exit(event, x, y, pointer, toActor);
+                // если увели курсор/палец с кнопки во время нажатия — вернуть масштаб
+                btn.clearActions();
+                btn.addAction(Actions.scaleTo(normal, normal, dur, Interpolation.pow2Out));
+            }
+
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                SoundManager.playButtonClick();
+                action.run();
+            }
+        });
     }
 
     private void updateUiText() {
@@ -607,7 +672,6 @@ public class ShipPlacementScreen implements Screen {
                 touchPos.set(screenX, screenY, 0);
                 viewport.unproject(touchPos);
 
-                // только внутри поля
                 if (!isInsideField(touchPos.x, touchPos.y)) return false;
 
                 dragStartWorldPos.set(touchPos);
@@ -622,16 +686,14 @@ public class ShipPlacementScreen implements Screen {
                     originalShipY = ship.y;
                     originalShipOrientation = ship.orientation_horizontal;
 
-                    // индекс клетки, за которую схватили
                     if (ship.orientation_horizontal) {
-                        int grabbedCol = (int)((touchPos.x - (fieldStartX + ship.y * cellSize)) / cellSize);
+                        int grabbedCol = (int) ((touchPos.x - (fieldStartX + ship.y * cellSize)) / cellSize);
                         grabbedCellIndex = Math.max(0, Math.min(ship.size - 1, grabbedCol));
                     } else {
-                        int grabbedRow = (int)((touchPos.y - (fieldStartY + (9 - (ship.x + ship.size - 1)) * cellSize)) / cellSize);
+                        int grabbedRow = (int) ((touchPos.y - (fieldStartY + (9 - (ship.x + ship.size - 1)) * cellSize)) / cellSize);
                         grabbedCellIndex = Math.max(0, Math.min(ship.size - 1, grabbedRow));
                     }
 
-                    // смещение от пальца до grabbed-cell
                     float grabbedCellWorldX = fieldStartX + (ship.y + (ship.orientation_horizontal ? grabbedCellIndex : 0)) * cellSize;
                     float grabbedCellWorldY = fieldStartY + (9 - (ship.x + (ship.orientation_horizontal ? 0 : grabbedCellIndex))) * cellSize;
 
@@ -642,9 +704,7 @@ public class ShipPlacementScreen implements Screen {
                     previewY = ship.y;
                     previewValid = true;
 
-                    // Обновляем инструкции
                     updateInstructionsText();
-
                     return true;
                 }
 
@@ -693,12 +753,11 @@ public class ShipPlacementScreen implements Screen {
     }
 
     private boolean isInsideField(float worldX, float worldY) {
-        return !(worldX < fieldStartX || worldX > fieldStartX + fieldWidth ||
-            worldY < fieldStartY || worldY > fieldStartY + fieldHeight);
+        return !(worldX < fieldStartX || worldX > fieldStartX + fieldWidth
+            || worldY < fieldStartY || worldY > fieldStartY + fieldHeight);
     }
 
     private Ship getShipAtCell(float worldX, float worldY) {
-        // по факту мы вызываем только если внутри поля
         for (Ship ship : placedShips) {
             for (int i = 0; i < ship.size; i++) {
                 float cellWorldX;
@@ -713,8 +772,8 @@ public class ShipPlacementScreen implements Screen {
                 }
 
                 float pad = Math.max(10, cellSize * 0.25f);
-                if (worldX >= cellWorldX - pad && worldX <= cellWorldX + cellSize + pad &&
-                    worldY >= cellWorldY - pad && worldY <= cellWorldY + cellSize + pad) {
+                if (worldX >= cellWorldX - pad && worldX <= cellWorldX + cellSize + pad
+                    && worldY >= cellWorldY - pad && worldY <= cellWorldY + cellSize + pad) {
                     return ship;
                 }
             }
@@ -731,17 +790,14 @@ public class ShipPlacementScreen implements Screen {
         boolean isClick = (touchDuration < CLICK_THRESHOLD_MS && dragDistance < DRAG_DISTANCE_THRESHOLD);
 
         if (isClick) {
-            // поворот с авто-поиском позиции
             rotateShipSmart(selectedShip);
         } else {
-            // перемещение только если валидно
             if (previewValid && previewX >= 0 && previewY >= 0) {
                 selectedShip.x = (byte) previewX;
                 selectedShip.y = (byte) previewY;
                 updateFieldFromShips();
                 statusMessage = I18n.t("placement.status.ship_moved");
             } else {
-                // вернуть назад
                 selectedShip.x = (byte) originalShipX;
                 selectedShip.y = (byte) originalShipY;
                 selectedShip.orientation_horizontal = originalShipOrientation;
@@ -755,7 +811,6 @@ public class ShipPlacementScreen implements Screen {
         previewX = -1;
         previewY = -1;
 
-        // Обновляем инструкции
         updateInstructionsText();
     }
 
@@ -771,22 +826,18 @@ public class ShipPlacementScreen implements Screen {
         previewX = -1;
         previewY = -1;
 
-        // Обновляем инструкции
         updateInstructionsText();
     }
 
     private void updateDragPreview(Vector3 worldTouch, int grabbedCellIndex) {
         if (selectedShip == null) return;
 
-        // где находится grabbed-cell по миру
         float grabbedCellWorldX = worldTouch.x - dragOffsetX;
         float grabbedCellWorldY = worldTouch.y - dragOffsetY;
 
-        // grabbed-cell -> grid coords
-        int grabbedCol = (int)((grabbedCellWorldX - fieldStartX) / cellSize);
-        int grabbedRow = 9 - (int)((grabbedCellWorldY - fieldStartY) / cellSize);
+        int grabbedCol = (int) ((grabbedCellWorldX - fieldStartX) / cellSize);
+        int grabbedRow = 9 - (int) ((grabbedCellWorldY - fieldStartY) / cellSize);
 
-        // новая позиция корабля = grabbed - индекс
         if (selectedShip.orientation_horizontal) {
             previewY = grabbedCol - grabbedCellIndex;
             previewX = grabbedRow;
@@ -795,7 +846,6 @@ public class ShipPlacementScreen implements Screen {
             previewY = grabbedCol;
         }
 
-        // clamp bounds
         if (selectedShip.orientation_horizontal) {
             previewX = Math.max(0, Math.min(9, previewX));
             previewY = Math.max(0, Math.min(9 - (selectedShip.size - 1), previewY));
@@ -816,7 +866,6 @@ public class ShipPlacementScreen implements Screen {
 
         boolean newOrient = !oldOrient;
 
-        // 1) пробуем на месте
         if (canPlaceShipStrict(ship, oldX, oldY, newOrient)) {
             ship.orientation_horizontal = newOrient;
             updateFieldFromShips();
@@ -824,7 +873,6 @@ public class ShipPlacementScreen implements Screen {
             return;
         }
 
-        // 2) ищем ближайшие позиции
         ArrayList<int[]> candidates = new ArrayList<>();
         int maxOffset = ship.size + 2;
 
@@ -853,7 +901,6 @@ public class ShipPlacementScreen implements Screen {
             return;
         }
 
-        // 3) нельзя — откат
         ship.orientation_horizontal = oldOrient;
         ship.x = (byte) oldX;
         ship.y = (byte) oldY;
@@ -863,8 +910,8 @@ public class ShipPlacementScreen implements Screen {
 
     private void startBattle() {
         checkPlacementValidity();
+
         if (!validPlacement) {
-            // Используем String.format с правильным ключом
             statusMessage = String.format(I18n.t("placement.error.invalid_placement"), placementError);
             return;
         }
@@ -902,6 +949,9 @@ public class ShipPlacementScreen implements Screen {
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
 
         viewport.apply();
+
+        // if language can change while on this screen:
+        updateLocalizedTexts();
 
         updateLayoutPositionsIfNeeded();
         updateUiText();
@@ -943,7 +993,6 @@ public class ShipPlacementScreen implements Screen {
 
         batch.begin();
 
-        // grid cells
         for (int row = 0; row < 10; row++) {
             for (int col = 0; col < 10; col++) {
                 int x = fieldStartX + col * cellSize;
@@ -965,13 +1014,11 @@ public class ShipPlacementScreen implements Screen {
             }
         }
 
-        // draw ships except selected while dragging (чтобы не было "двойника")
         for (Ship ship : placedShips) {
             if (isDragging && ship == selectedShip) continue;
             drawShip(batch, ship, 0.3f, 0.6f, 0.3f, 0.90f);
         }
 
-        // preview during drag
         if (isDragging && selectedShip != null && previewX >= 0 && previewY >= 0) {
             if (previewValid) {
                 drawShipAtPosition(batch, selectedShip, previewX, previewY, 0.2f, 0.9f, 0.2f, 0.65f);
@@ -983,7 +1030,6 @@ public class ShipPlacementScreen implements Screen {
         batch.setColor(Color.WHITE);
         batch.end();
 
-        // grid lines
         shapeRenderer.setProjectionMatrix(game.getCamera().combined);
         shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
         shapeRenderer.setColor(GRID_COLOR);
@@ -1057,7 +1103,7 @@ public class ShipPlacementScreen implements Screen {
         for (int col = 0; col < 10; col++) {
             String letter = String.valueOf((char) ('A' + col));
             layout.setText(font, letter);
-            float lx = fieldStartX + col * cellSize + (cellSize - layout.width) / 2;
+            float lx = fieldStartX + col * cellSize + (cellSize - layout.width) / 2f;
             font.draw(batch, letter, lx, fieldStartY + fieldHeight + 25);
         }
 
@@ -1065,7 +1111,7 @@ public class ShipPlacementScreen implements Screen {
             String number = String.valueOf(row + 1);
             layout.setText(font, number);
             float nx = fieldStartX - 30;
-            float ny = fieldStartY + (9 - row) * cellSize + (cellSize + layout.height) / 2;
+            float ny = fieldStartY + (9 - row) * cellSize + (cellSize + layout.height) / 2f;
             font.draw(batch, number, nx, ny);
         }
 
@@ -1094,42 +1140,22 @@ public class ShipPlacementScreen implements Screen {
 
     @Override
     public void dispose() {
-        if (stage != null) stage.dispose();
-        if (skin != null) skin.dispose();
-        if (uiWhiteTexture != null) uiWhiteTexture.dispose();
-        if (shapeRenderer != null) shapeRenderer.dispose();
+        if (stage != null) { stage.dispose(); stage = null; }
+
+        // IMPORTANT: Skin will dispose uiWhiteTexture because we added it into skin.
+        if (skin != null) { skin.dispose(); skin = null; }
+        uiWhiteTexture = null;
+
+        if (shapeRenderer != null) { shapeRenderer.dispose(); shapeRenderer = null; }
     }
 
     private static class FieldSlot extends Actor { }
+
     // =========================
-    // Multiplayer helpers (public wrappers)
+    // Multiplayer helpers (used by MultiplayerShipPlacementScreen)
     // =========================
-
-    /**
-     * Принудительная авто-расстановка кораблей (для мультиплеера / таймера).
-     * Безопасно для синглплеера: просто вызывает существующую логику.
-     */
-    public void mpForceAutoArrange() {
-        autoArrangeShips();
-    }
-
-    /**
-     * Принудительный переход дальше (проверяет валидность, как обычная кнопка START).
-     */
-    public void mpForceStartBattle() {
-        startBattle();
-    }
-
-    /**
-     * Вспомогательные геттеры для мультиплеера/отладки.
-     */
-    public boolean mpIsAllShipsPlaced() {
-        return allShipsPlaced;
-    }
-
-    public boolean mpIsPlacementValid() {
-        return validPlacement;
-    }
-
+    public void mpForceAutoArrange() { autoArrangeShips(); }
+    public void mpForceStartBattle() { startBattle(); }
+    public boolean mpIsAllShipsPlaced() { return allShipsPlaced; }
+    public boolean mpIsPlacementValid() { return validPlacement; }
 }
- 

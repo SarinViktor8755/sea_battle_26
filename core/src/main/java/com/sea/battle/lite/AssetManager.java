@@ -40,6 +40,8 @@ public class AssetManager {
 
     private static final String FONT_TTF = "font/fondOne.ttf";
 
+    public static final String MENU_BUTTON_BG = "menu_button_bg";
+
     private AssetManager() {
         manager = new com.badlogic.gdx.assets.AssetManager();
         textures = new ObjectMap<>();
@@ -73,6 +75,8 @@ public class AssetManager {
         loadTexture("fp.png", FIRE_PARTICLE);
         loadTexture("mute_icon.png", MUTE);
         loadTexture("unmute_icon.png", UNMUTE);
+
+        loadTexture("button.png", MENU_BUTTON_BG);
 
         // Звуки
         loadSoundInPriority("water_hit", "bulk");

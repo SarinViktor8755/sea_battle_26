@@ -31,8 +31,7 @@ public class MainMenuScreen implements Screen, InputProcessor {
 
     private BitmapFont font;
 
-
-
+    private Texture menuButtonBgTex;
 
     private long lastHoverSoundTime;
 
@@ -85,6 +84,8 @@ public class MainMenuScreen implements Screen, InputProcessor {
 
         singlePlayerIcon = assets.getTexture("icon_single");
         multiPlayerIcon  = assets.getTexture("icon_multi");
+
+        menuButtonBgTex = assets.getTexture(AssetManager.MENU_BUTTON_BG);
 
         muteIcon   = assets.getTexture(AssetManager.MUTE);
         unmuteIcon = assets.getTexture(AssetManager.UNMUTE);
@@ -292,36 +293,59 @@ public class MainMenuScreen implements Screen, InputProcessor {
     }
 
     private void drawButtons() {
+        // 1) Фоны квадратных кнопок (ShapeRenderer) — СНАЧАЛА
         shapeRenderer.setProjectionMatrix(game.getCamera().combined);
 
-        // Основные кнопки
-        drawEnhancedButton(singlePlayerButton, singlePlayerColor);
-        drawEnhancedButton(multiPlayerButton, multiplayerColor);
-
-        // Кнопка MUTE
         Color muteBg = SoundManager.isMuted()
             ? new Color(0.7f, 0.2f, 0.2f, 0.9f)
             : new Color(0.2f, 0.6f, 0.2f, 0.9f);
         drawEnhancedSquareButton(muteSoundButton, muteBg);
 
-        // Кнопка LANGUAGE
         Color langBg = "ru".equalsIgnoreCase(I18n.lang())
             ? new Color(0.45f, 0.25f, 0.75f, 0.9f)
             : new Color(0.2f, 0.45f, 0.85f, 0.9f);
         drawEnhancedSquareButton(languageButton, langBg);
 
-        // Иконки и текст
+        // 2) Всё текстурное/текст — ПОТОМ (SpriteBatch поверх)
         SpriteBatch batch = game.getBatch();
         batch.setProjectionMatrix(game.getCamera().combined);
+
         batch.begin();
 
+        // Фон двух больших кнопок (button.png)
+        drawTexturedMenuButton(batch, singlePlayerButton);
+        drawTexturedMenuButton(batch, multiPlayerButton);
+
+        // Иконки + текст двух больших кнопок
         drawButtonIconAndText(batch, singlePlayerButton, singlePlayerIcon);
         drawButtonIconAndText(batch, multiPlayerButton, multiPlayerIcon);
 
+        // Иконка mute + текст/значок
         drawMuteButton(batch);
+
+        // Текст языка (RU/EN) на кнопке
         drawLanguageButton(batch);
 
         batch.end();
+    }
+
+    private void drawTexturedMenuButton(SpriteBatch batch, SimpleButton button) {
+        if (button == null || batch == null) return;
+
+        float x = button.x + button.getOffsetX();
+        float y = button.y + button.getOffsetY();
+        float w = button.getScaledWidth();
+        float h = button.getScaledHeight();
+
+        if (menuButtonBgTex == null) return;
+
+        float alpha = 0.95f;
+        if (button.isPressed) alpha = 0.80f;
+        else if (button.isHovered) alpha = 1.00f;
+
+        batch.setColor(1f, 1f, 1f, alpha);
+        batch.draw(menuButtonBgTex, x, y, w, h);
+        batch.setColor(Color.WHITE);
     }
 
     private void drawEnhancedButton(SimpleButton button, Color baseColor) {
