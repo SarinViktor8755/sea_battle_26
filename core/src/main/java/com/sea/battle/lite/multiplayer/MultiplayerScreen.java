@@ -1,4 +1,4 @@
-package com.sea.battle.lite;
+package com.sea.battle.lite.multiplayer;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.InputProcessor;
@@ -18,6 +18,10 @@ import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Base64Coder;
+import com.sea.battle.lite.AssetManager;
+import com.sea.battle.lite.MainGame;
+import com.sea.battle.lite.PlayWithFriendScreen;
+import com.sea.battle.lite.SearchingOpponentScreen;
 import com.sea.battle.lite.service.AshParticleSystem;
 import com.sea.battle.lite.service.I18n;
 import com.sea.battle.lite.service.NetCmd;

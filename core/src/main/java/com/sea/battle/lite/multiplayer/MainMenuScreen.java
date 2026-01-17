@@ -1,4 +1,4 @@
-package com.sea.battle.lite;
+package com.sea.battle.lite.multiplayer;
 
 import static com.sea.battle.lite.AssetManager.TILE_EN;
 import static com.sea.battle.lite.AssetManager.TILE_RU;
@@ -18,6 +18,9 @@ import com.badlogic.gdx.math.Interpolation;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.TimeUtils;
+import com.sea.battle.lite.AssetManager;
+import com.sea.battle.lite.MainGame;
+import com.sea.battle.lite.ShipPlacementScreen;
 import com.sea.battle.lite.service.AshParticleSystem;
 import com.sea.battle.lite.service.I18n;
 import com.sea.battle.lite.service.SimpleButton;

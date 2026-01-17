@@ -4,59 +4,46 @@
     android:viewportWidth="512"
     android:viewportHeight="512">
 
-    <!-- Bandana -->
-    <path
-        android:pathData="M100,150 C140,80 220,50 300,60 C370,70 430,110 450,170 L450,200 C390,180 330,170 280,170 C220,170 160,180 100,200 Z"
-        android:fillColor="#e60000"
-        android:strokeWidth="6"
-        android:strokeColor="#990000" />
+    <!-- Sea background -->
+    <path android:fillColor="#1b66ff" android:pathData="M0 0H512V512H0Z"/>
 
-    <!-- Knot -->
+    <!-- Grid -->
     <path
-        android:pathData="M100,200 C80,195 60,210 55,230 C50,250 65,270 85,275 C105,280 125,265 130,245 C135,225 120,205 100,200 Z"
-        android:fillColor="#cc0000"
-        android:strokeWidth="4"
-        android:strokeColor="#660000" />
+        android:fillColor="#00000000"
+        android:strokeColor="#7fd0ff"
+        android:strokeWidth="12"
+        android:strokeLineCap="round"
+        android:pathData="M96 96 L416 96
+                          M96 176 L416 176
+                          M96 256 L416 256
+                          M96 336 L416 336
+                          M96 416 L416 416
+                          M96 96 L96 416
+                          M176 96 L176 416
+                          M256 96 L256 416
+                          M336 96 L336 416
+                          M416 96 L416 416"/>
 
-    <!-- Skull -->
+    <!-- Ship (simple 1x4) -->
     <path
-        android:pathData="M130,160 C110,220 115,310 160,360 C180,380 200,400 200,420 C205,470 270,500 340,480 C400,460 430,410 425,360 C420,340 435,320 450,290 C480,240 470,170 420,140 C370,110 320,100 270,105 C210,110 160,120 130,160 Z"
-        android:fillColor="#f5e6d0"
-        android:strokeWidth="8"
-        android:strokeColor="#886644" />
+        android:fillColor="#ffcc00"
+        android:strokeColor="#6a4a12"
+        android:strokeWidth="10"
+        android:strokeLineJoin="round"
+        android:pathData="M160 220
+                          L352 220
+                          C372 220 388 236 388 256
+                          C388 276 372 292 352 292
+                          L160 292
+                          C140 292 124 276 124 256
+                          C124 236 140 220 160 220 Z"/>
 
-    <!-- Eye sockets -->
-    <path
-        android:pathData="M220,280 a40,30 0,1,0 80,0 a40,30 0,1,0 -80,0"
-        android:fillColor="#000000" />
-    <path
-        android:pathData="M340,280 a40,30 0,1,0 80,0 a40,30 0,1,0 -80,0"
-        android:fillColor="#000000" />
-
-    <!-- Nose -->
-    <path
-        android:pathData="M300,340 a20,15 0,1,0 40,0 a20,15 0,1,0 -40,0"
-        android:fillColor="#332211" />
-
-    <!-- Teeth -->
-    <path
-        android:pathData="M180,410 H440 V450 H180 Z"
-        android:fillColor="#ddd"
-        android:strokeWidth="4"
-        android:strokeColor="#555" />
-
-    <!-- Individual teeth lines -->
-    <path android:pathData="M200,410V450" android:strokeWidth="6" android:strokeColor="#555" android:strokeLineCap="round"/>
-    <path android:pathData="M240,410V450" android:strokeWidth="6" android:strokeColor="#555" android:strokeLineCap="round"/>
-    <path android:pathData="M280,410V450" android:strokeWidth="6" android:strokeColor="#555" android:strokeLineCap="round"/>
-    <path android:pathData="M320,410V450" android:strokeWidth="6" android:strokeColor="#555" android:strokeLineCap="round"/>
-    <path android:pathData="M360,410V450" android:strokeWidth="6" android:strokeColor="#555" android:strokeLineCap="round"/>
-    <path android:pathData="M400,410V450" android:strokeWidth="6" android:strokeColor="#555" android:strokeLineCap="round"/>
-
-    <!-- Highlight -->
-    <path
-        android:pathData="M160,300 C180,350 240,380 310,380 C380,380 410,350 420,310 C400,330 370,340 340,340 C270,340 220,320 190,290 C170,270 160,260 160,300 Z"
-        android:fillColor="#fff"
-        android:fillAlpha="0.3" />
+    <!-- Portholes -->
+    <path android:fillColor="#1b1b1b"
+        android:pathData="M172 256 C172 246 180 238 190 238 C200 238 208 246 208 256 C208 266 200 274 190 274 C180 274 172 266 172 256 Z"/>
+    <path android:fillColor="#1b1b1b"
+        android:pathData="M232 256 C232 246 240 238 250 238 C260 238 268 246 268 256 C268 266 260 274 250 274 C240 274 232 266 232 256 Z"/>
+    <path android:fillColor="#1b1b1b"
+        android:pathData="M292 256 C292 246 300 238 310 238 C320 238 328 246 328 256 C328 266 320 274 310 274 C300 274 292 266 292 256 Z"/>
 
 </vector>

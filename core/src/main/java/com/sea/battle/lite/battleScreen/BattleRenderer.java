@@ -210,7 +210,7 @@ public class BattleRenderer {
 
         final float padX = 18f * scaleAnim;
         final float topPad = 16f * scaleAnim;
-        final float lineH = 24f * scaleAnim;
+        final float lineH = 28f * scaleAnim;
 
         // Panel background: use button.png (AssetManager.MENU_BUTTON_BG)
         com.badlogic.gdx.graphics.Texture panelTex = assetManager.getTexture(AssetManager.LIST_STATISTIC);
@@ -242,7 +242,7 @@ public class BattleRenderer {
 
         // ===== 2) Final score (top) =====
         if (largeFont != null) {
-            largeFont.getData().setScale(0.95f * scaleAnim);
+            largeFont.getData().setScale(1.5f * scaleAnim);
             tempColor.set(Color.GREEN);
             tempColor.a = textAlpha;
             largeFont.setColor(tempColor);

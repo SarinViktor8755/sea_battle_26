@@ -32,6 +32,7 @@ import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.viewport.Viewport;
 import com.sea.battle.lite.battleScreen.BattleScreen;
+import com.sea.battle.lite.multiplayer.MainMenuScreen;
 import com.sea.battle.lite.playing_field.CELL_TYPE;
 import com.sea.battle.lite.playing_field.Cell;
 import com.sea.battle.lite.playing_field.Field;
@@ -120,6 +121,9 @@ public class ShipPlacementScreen implements Screen {
     private static final Color FIELD_BG_COLOR = new Color(0.05f, 0.05f, 0.15f, 0.9f);
     private static final Color GRID_COLOR = new Color(0.4f, 0.4f, 0.6f, 1f);
 
+    // language tracking (so we don’t rewrite UI every frame)
+    private String lastLang = null;
+
     public ShipPlacementScreen(MainGame game) {
         this(game, true);
     }
@@ -163,6 +167,7 @@ public class ShipPlacementScreen implements Screen {
 
         // init localized text
         updateLocalizedTexts();
+        lastLang = I18n.lang();
     }
 
     // =========================
@@ -214,7 +219,10 @@ public class ShipPlacementScreen implements Screen {
     // Localization
     // =========================
     private void updateLocalizedTexts() {
-        statusMessage = I18n.t("placement.status.place_ships");
+        // ВАЖНО: НЕ затираем statusMessage каждый кадр — он выставляется логикой (READY, AUTO DONE и т.д.)
+        if (statusMessage == null || statusMessage.isEmpty()) {
+            statusMessage = I18n.t("placement.status.place_ships");
+        }
 
         if (titleLabel != null) titleLabel.setText(I18n.t("placement.title"));
         if (statusLabel != null) statusLabel.setText(statusMessage);
@@ -517,27 +525,6 @@ public class ShipPlacementScreen implements Screen {
         startBattleBtn.getLabel().setFontScale(1.15f);
         backBtn.getLabel().setFontScale(1.15f);
 
-//        autoArrangeBtn.addListener(new ClickListener() {
-//            @Override public void clicked(InputEvent event, float x, float y) {
-//                SoundManager.playButtonClick();
-//                autoArrangeShips();
-//            }
-//        });
-//
-//        startBattleBtn.addListener(new ClickListener() {
-//            @Override public void clicked(InputEvent event, float x, float y) {
-//                SoundManager.playButtonClick();
-//                startBattle();
-//            }
-//        });
-//
-//        backBtn.addListener(new ClickListener() {
-//            @Override public void clicked(InputEvent event, float x, float y) {
-//                SoundManager.playButtonClick();
-//                goBackToMenu();
-//            }
-//        });
-
         attachScaledClick(autoArrangeBtn, this::autoArrangeShips);
         attachScaledClick(startBattleBtn, this::startBattle);
         attachScaledClick(backBtn, this::goBackToMenu);
@@ -594,7 +581,6 @@ public class ShipPlacementScreen implements Screen {
         layoutDirty = false;
     }
 
-
     private void attachScaledClick(TextButton btn, Runnable action) {
         btn.setTransform(true);
         btn.setOrigin(Align.center);
@@ -624,7 +610,6 @@ public class ShipPlacementScreen implements Screen {
             @Override
             public void exit(InputEvent event, float x, float y, int pointer, Actor toActor) {
                 super.exit(event, x, y, pointer, toActor);
-                // если увели курсор/палец с кнопки во время нажатия — вернуть масштаб
                 btn.clearActions();
                 btn.addAction(Actions.scaleTo(normal, normal, dur, Interpolation.pow2Out));
             }
@@ -755,6 +740,11 @@ public class ShipPlacementScreen implements Screen {
     private boolean isInsideField(float worldX, float worldY) {
         return !(worldX < fieldStartX || worldX > fieldStartX + fieldWidth
             || worldY < fieldStartY || worldY > fieldStartY + fieldHeight);
+    }
+
+    // фабрика экрана боя (мультиплеер переопределяет)
+    protected Screen createBattleScreen() {
+        return new BattleScreen(game);
     }
 
     private Ship getShipAtCell(float worldX, float worldY) {
@@ -921,7 +911,9 @@ public class ShipPlacementScreen implements Screen {
         }
 
         saveCurrentPlacement();
-        game.setScreenWithTransition(new BattleScreen(game));
+
+        // ВАЖНО: мультиплеер запускает свой экран через override createBattleScreen()
+        game.setScreenWithTransition(createBattleScreen());
     }
 
     private void goBackToMenu() {
@@ -941,6 +933,10 @@ public class ShipPlacementScreen implements Screen {
         Gdx.input.setInputProcessor(mux);
 
         layoutDirty = true;
+
+        // refresh UI texts once on show
+        updateLocalizedTexts();
+        lastLang = I18n.lang();
     }
 
     @Override
@@ -950,8 +946,12 @@ public class ShipPlacementScreen implements Screen {
 
         viewport.apply();
 
-        // if language can change while on this screen:
-        updateLocalizedTexts();
+        // only if language changed while on this screen
+        String lang = I18n.lang();
+        if (lastLang == null || !lastLang.equals(lang)) {
+            lastLang = lang;
+            updateLocalizedTexts();
+        }
 
         updateLayoutPositionsIfNeeded();
         updateUiText();
