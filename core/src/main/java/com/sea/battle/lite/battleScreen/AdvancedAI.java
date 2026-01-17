@@ -1,446 +1,522 @@
 package com.sea.battle.lite.battleScreen;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.utils.Array;
 import com.sea.battle.lite.playing_field.CELL_TYPE;
 import com.sea.battle.lite.playing_field.Cell;
-import com.sea.battle.lite.playing_field.Field;
-import com.sea.battle.lite.playing_field.Ship;
 
+import java.util.*;
+
+/**
+ * Advanced AI for Battleship (Sea Battle)
+ *
+ * Key behaviors:
+ *  - Search mode: probability heatmap based on all valid placements of remaining ships.
+ *  - Target mode: when there are OPEN_WOUND cells, only placements that cover the whole hit-cluster are counted,
+ *    so AI shoots where the ship can actually fit.
+ *  - Optional "no-adjacent" rule: after a ship is sunk (OPEN_DEATH cluster), all 8-neighbors are treated as water.
+ *  - Difficulty controls: EASY/MEDIUM/HARD/EXPERT tune randomness and heuristics.
+ *
+ * This class is intentionally self-contained and depends only on Cell[][] + CELL_TYPE + Coordinates.
+ */
 public class AdvancedAI {
-    // AI states
-    private enum AIState {
-        RANDOM_SEARCH,
-        HUNTING,
-        DESTROYING,
-        FINISHING
-    }
 
-    // Difficulty levels
     public enum Difficulty {
-        EASY(0.3f, "Easy"),
-        MEDIUM(0.5f, "Medium"),
-        HARD(0.7f, "Hard"),
-        EXPERT(0.9f, "Expert");
-
-        public final float value;
-        public final String name;
-
-        Difficulty(float value, String name) {
-            this.value = value;
-            this.name = name;
-        }
+        EASY, MEDIUM, HARD, EXPERT
     }
 
-    private AIState currentState = AIState.RANDOM_SEARCH;
-    private Array<Coordinates> hitCells = new Array<>();
-    private Array<Coordinates> triedCells = new Array<>();
-    private Coordinates lastHit;
-    private boolean destroyDirectionFound = false;
-    private int[] destroyDirection = {0, 0};
+    private enum K { UNKNOWN, MISS, HIT, SUNK }
 
-    // Difficulty
+    // Default classic fleet: 1x4, 2x3, 3x2, 4x1
+    // If your game uses a different fleet, adjust here.
+    private static final List<Integer> DEFAULT_FLEET =
+        Arrays.asList(4, 3, 3, 2, 2, 2, 1, 1, 1, 1);
+
+    // AI config/state
     private Difficulty difficulty = Difficulty.MEDIUM;
-    private float adaptiveDifficulty = 0.5f;
+    private boolean adaptiveEnabled = true;
+    private float adaptiveDifficulty = 0.5f; // 0-1 range
 
-    // Statistics
-    private int playerHits = 0;
-    private int aiHits = 0;
-    private int movesCount = 0;
-    private int successfulHits = 0;
-    private int totalShots = 0;
-    private int shipsDestroyed = 0;
+    // If ships cannot touch (classic "Морской бой"), this makes AI much stronger.
+    // Set false if your rules allow touching.
+    private boolean enforceNoAdjacentRule = true;
 
-    // Новые поля для управления адаптивной логикой
-    private boolean adaptiveLogicEnabled = true;
+    // Remaining ships (player's fleet from AI perspective), updated when sunk clusters appear.
+    private final ArrayList<Integer> remainingShips = new ArrayList<>();
+
+    // Track already-processed sunk clusters so we update remainingShips only once.
+    private final HashSet<String> processedSunkClusters = new HashSet<>();
+
+    private final Random rng = new Random();
+
+    // Internal helper class for coordinates with utility methods
+    private static class P {
+        final int row, col;
+        P(int r, int c) { row = r; col = c; }
+        @Override
+        public boolean equals(Object o) {
+            if (!(o instanceof P)) return false;
+            P p = (P) o;
+            return row == p.row && col == p.col;
+        }
+        @Override
+        public int hashCode() { return row * 31 + col; }
+        @Override
+        public String toString() { return "(" + row + "," + col + ")"; }
+    }
 
     public AdvancedAI() {
-        System.out.println("AdvancedAI created. Difficulty: " + difficulty.name);
-    }
-
-    public Coordinates makeMove(Cell[][] field) {
-        movesCount++;
-        updateAdaptiveDifficulty();
-        Coordinates target = null;
-        switch (currentState) {
-            case RANDOM_SEARCH:
-                target = randomSearch(field);
-                break;
-            case HUNTING:
-                target = hunting(field);
-                break;
-            case DESTROYING:
-                target = destroying(field);
-                break;
-            case FINISHING:
-                target = finishing(field);
-                break;
-        }
-        if (target != null) {
-            target = validateAndAdjustTarget(target, field);
-            if (target != null) {
-                // Копируем координаты, так как конструктор Coordinates(byte, byte) не существует
-                Coordinates copy = new Coordinates();
-                copy.setXY(target.getX(), target.getY());
-                triedCells.add(copy);
-            }
-        }
-        return target;
-    }
-
-
-
-    private Coordinates randomSearch(Cell[][] field) {
-        int attempts = 0;
-        while (attempts < 100) {
-            int x = MathUtils.random(0, 9);
-            int y = MathUtils.random(0, 9);
-            Coordinates coord = new Coordinates();
-            coord.setXY((byte) x, (byte) y);
-            if (isValidTarget(coord, field)) {
-                Cell cell = field[x][y];
-                float chance = MathUtils.random();
-                // Prefer occupied cells on higher difficulty
-                if ((cell.getTip() == CELL_TYPE.UNOPENED_OCCUPIED && chance < adaptiveDifficulty) ||
-                    (cell.getTip() == CELL_TYPE.UNOPENED && chance >= (1 - adaptiveDifficulty))) {
-                    return coord;
-                }
-            }
-            attempts++;
-        }
-        return findAnyValidTarget(field);
-    }
-
-    private Coordinates hunting(Cell[][] field) {
-        if (lastHit == null) {
-            currentState = AIState.RANDOM_SEARCH;
-            return randomSearch(field);
-        }
-        Coordinates target = searchAround(lastHit, field);
-        if (target != null) {
-            return target;
-        }
-        currentState = AIState.RANDOM_SEARCH;
-        hitCells.clear();
-        return randomSearch(field);
-    }
-
-    private Coordinates destroying(Cell[][] field) {
-        if (!destroyDirectionFound) {
-            determineDestroyDirection();
-        }
-        Coordinates nextTarget = new Coordinates();
-        nextTarget.setXY((byte) (lastHit.getX() + destroyDirection[0]),
-            (byte) (lastHit.getY() + destroyDirection[1]));
-        if (isValidTarget(nextTarget, field)) {
-            return nextTarget;
-        }
-        nextTarget.setXY((byte) (hitCells.first().getX() - destroyDirection[0]),
-            (byte) (hitCells.first().getY() - destroyDirection[1]));
-        if (isValidTarget(nextTarget, field)) {
-            return nextTarget;
-        }
-        currentState = AIState.FINISHING;
-        return finishing(field);
-    }
-
-    private Coordinates finishing(Cell[][] field) {
-        for (Coordinates hit : hitCells) {
-            Coordinates target = findFinishTargetAround(hit, field);
-            if (target != null) {
-                return target;
-            }
-        }
-        currentState = AIState.RANDOM_SEARCH;
-        hitCells.clear();
-        lastHit = null;
-        destroyDirectionFound = false;
-        shipsDestroyed++;
-        return randomSearch(field);
-    }
-
-    private Coordinates searchAround(Coordinates center, Cell[][] field) {
-        int[][] directions = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        // Shuffle directions
-        for (int i = 0; i < 4; i++) {
-            int swapIndex = MathUtils.random(i, 3);
-            int[] temp = directions[i];
-            directions[i] = directions[swapIndex];
-            directions[swapIndex] = temp;
-        }
-        for (int[] dir : directions) {
-            int x = center.getX() + dir[0];
-            int y = center.getY() + dir[1];
-            if (x >= 0 && x < 10 && y >= 0 && y < 10) {
-                Coordinates coord = new Coordinates();
-                coord.setXY((byte) x, (byte) y);
-                if (isValidTarget(coord, field)) {
-                    return coord;
-                }
-            }
-        }
-        return null;
-    }
-
-    private Coordinates findFinishTargetAround(Coordinates center, Cell[][] field) {
-        int[][] directions = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        for (int[] dir : directions) {
-            int x = center.getX() + dir[0];
-            int y = center.getY() + dir[1];
-            if (x >= 0 && x < 10 && y >= 0 && y < 10) {
-                Coordinates coord = new Coordinates();
-                coord.setXY((byte) x, (byte) y);
-                if (isValidTarget(coord, field)) {
-                    return coord;
-                }
-            }
-        }
-        return null;
-    }
-
-    private void determineDestroyDirection() {
-        if (hitCells.size < 2) {
-            return;
-        }
-        Coordinates first = hitCells.first();
-        Coordinates second = hitCells.get(1);
-        destroyDirection[0] = (byte) (second.getX() - first.getX());
-        destroyDirection[1] = (byte) (second.getY() - first.getY());
-        if (destroyDirection[0] != 0) {
-            destroyDirection[0] = destroyDirection[0] > 0 ? 1 : -1;
-        }
-        if (destroyDirection[1] != 0) {
-            destroyDirection[1] = destroyDirection[1] > 0 ? 1 : -1;
-        }
-        destroyDirectionFound = true;
-    }
-
-    private Coordinates findAnyValidTarget(Cell[][] field) {
-        for (int x = 0; x < 10; x++) {
-            for (int y = 0; y < 10; y++) {
-                Coordinates coord = new Coordinates();
-                coord.setXY((byte) x, (byte) y);
-                if (isValidTarget(coord, field)) {
-                    return coord;
-                }
-            }
-        }
-        return null;
-    }
-
-    private boolean isValidTarget(Coordinates coord, Cell[][] field) {
-        if (coord == null) return false;
-        int x = coord.getX();
-        int y = coord.getY();
-        if (x < 0 || x > 9 || y < 0 || y > 9) {
-            return false;
-        }
-        for (Coordinates tried : triedCells) {
-            if (tried.getX() == x && tried.getY() == y) {
-                return false;
-            }
-        }
-        Cell cell = field[x][y];
-        return cell.getTip() == CELL_TYPE.UNOPENED ||
-            cell.getTip() == CELL_TYPE.UNOPENED_OCCUPIED;
-    }
-
-    private Coordinates validateAndAdjustTarget(Coordinates target, Cell[][] field) {
-        if (target == null || isValidTarget(target, field)) {
-            return target;
-        }
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dy = -1; dy <= 1; dy++) {
-                int x = target.getX() + dx;
-                int y = target.getY() + dy;
-                if (x >= 0 && x < 10 && y >= 0 && y < 10) {
-                    Coordinates adjusted = new Coordinates();
-                    adjusted.setXY((byte) x, (byte) y);
-                    if (isValidTarget(adjusted, field)) {
-                        return adjusted;
-                    }
-                }
-            }
-        }
-        return null;
-    }
-
-    // Модифицированный метод updateAdaptiveDifficulty с поддержкой отключения адаптивной логики
-    private void updateAdaptiveDifficulty() {
-        // Если адаптивная логика отключена, сохраняем максимальную сложность
-        if (!adaptiveLogicEnabled) {
-            adaptiveDifficulty = 0.95f; // Фиксированный максимум
-            return;
-        }
-
-        // Оригинальная логика адаптации
-        float gameProgress = Math.min(1.0f, movesCount / 50.0f);
-        float scoreDifference = (playerHits - aiHits) / 10.0f;
-        adaptiveDifficulty = difficulty.value;
-        adaptiveDifficulty += scoreDifference * -0.1f;
-
-        if (gameProgress > 0.3f && gameProgress < 0.7f) {
-            adaptiveDifficulty += 0.15f;
-        }
-        if (gameProgress > 0.8f) {
-            adaptiveDifficulty -= 0.1f;
-        }
-        adaptiveDifficulty = MathUtils.clamp(adaptiveDifficulty, 0.1f, 0.9f);
-
-        if (movesCount % 15 == 0) {
-            System.out.println("Move " + movesCount +
-                " | Difficulty: " + difficulty.name +
-                " (" + String.format("%.0f", adaptiveDifficulty * 100) + "%)" +
-                (adaptiveLogicEnabled ? "" : " [ADAPTIVE DISABLED]"));
-        }
-    }
-
-    public void updateHitResult(int x, int y, Cell[][] field, boolean wasHit) {
-        totalShots++;
-        if (wasHit) {
-            successfulHits++;
-            aiHits++;
-            Coordinates hitCoord = new Coordinates();
-            hitCoord.setXY((byte) x, (byte) y);
-            hitCells.add(hitCoord);
-            lastHit = hitCoord;
-            Cell cell = field[x][y];
-            if (cell.getTip() == CELL_TYPE.OPEN_WOUND) {
-                if (currentState == AIState.RANDOM_SEARCH) {
-                    currentState = AIState.HUNTING;
-                } else if (currentState == AIState.HUNTING && hitCells.size >= 2) {
-                    currentState = AIState.DESTROYING;
-                }
-            } else if (cell.getTip() == CELL_TYPE.OPEN_DEATH) {
-                currentState = AIState.FINISHING;
-            }
-        } else {
-            System.out.println("Miss");
-        }
-    }
-
-    public void updatePlayerHit() {
-        playerHits++;
+        reset();
     }
 
     public void setDifficulty(Difficulty difficulty) {
-        this.difficulty = difficulty;
-        this.adaptiveDifficulty = difficulty.value;
-        System.out.println("Difficulty set to: " + difficulty.name);
+        if (difficulty != null) this.difficulty = difficulty;
+        // Map difficulty to adaptive value
+        switch (difficulty) {
+            case EASY: adaptiveDifficulty = 0.3f; break;
+            case MEDIUM: adaptiveDifficulty = 0.5f; break;
+            case HARD: adaptiveDifficulty = 0.7f; break;
+            case EXPERT: adaptiveDifficulty = 0.95f; break;
+        }
+    }
+
+    public void setAdaptiveDifficulty(float value) {
+        adaptiveDifficulty = Math.max(0.0f, Math.min(1.0f, value));
     }
 
     public Difficulty getDifficulty() {
         return difficulty;
     }
 
-    public float getAdaptiveDifficulty() {
-        return adaptiveDifficulty;
+    public void enableAdaptiveLogic() {
+        adaptiveEnabled = true;
+    }
+
+    public void disableAdaptiveLogic() {
+        adaptiveEnabled = false;
+    }
+
+    public void setEnforceNoAdjacentRule(boolean enforce) {
+        this.enforceNoAdjacentRule = enforce;
     }
 
     public void reset() {
-        currentState = AIState.RANDOM_SEARCH;
-        hitCells.clear();
-        triedCells.clear();
-        lastHit = null;
-        destroyDirectionFound = false;
-        destroyDirection[0] = 0;
-        destroyDirection[1] = 0;
-        movesCount = 0;
-        playerHits = 0;
-        aiHits = 0;
-        successfulHits = 0;
-        totalShots = 0;
-        shipsDestroyed = 0;
-        // Восстанавливаем адаптивную логику по умолчанию
-        adaptiveLogicEnabled = true;
-        System.out.println("AI reset (adaptive logic enabled by default)");
+        remainingShips.clear();
+        remainingShips.addAll(DEFAULT_FLEET);
+        processedSunkClusters.clear();
     }
 
-    // Smart ship placement
-    public void placeShipsSmartly(Field field) {
-        field.clear_field();
-        placeShipOfSize(field, 4);
-        placeShipOfSize(field, 3);
-        placeShipOfSize(field, 3);
-        placeShipOfSize(field, 2);
-        placeShipOfSize(field, 2);
-        placeShipOfSize(field, 2);
-        placeShipOfSize(field, 1);
-        placeShipOfSize(field, 1);
-        placeShipOfSize(field, 1);
-        placeShipOfSize(field, 1);
-    }
-
-    private void placeShipOfSize(Field field, int size) {
-        int attempts = 0;
-        boolean placed = false;
-        while (!placed && attempts < 100) {
-            Ship ship = new Ship();
-            ship.x = (byte) MathUtils.random(0, 9);
-            ship.y = (byte) MathUtils.random(0, 9);
-            ship.size = (byte) size;
-            ship.orientation_horizontal = MathUtils.randomBoolean();
-            if (field.add_ship_on_field(ship)) {
-                placed = true;
+    /**
+     * Convert game field to internal K representation
+     */
+    private K[][] toKnown(Cell[][] field) {
+        K[][] board = new K[10][10];
+        for (int r = 0; r < 10; r++) {
+            for (int c = 0; c < 10; c++) {
+                byte tip = field[r][c].getTip();
+                if (tip == CELL_TYPE.OPEN_FREE) board[r][c] = K.MISS;
+                else if (tip == CELL_TYPE.OPEN_WOUND) board[r][c] = K.HIT;
+                else if (tip == CELL_TYPE.OPEN_DEATH) board[r][c] = K.SUNK;
+                else board[r][c] = K.UNKNOWN;
             }
-            attempts++;
         }
-        if (!placed) {
-            System.out.println("Failed to place ship size " + size);
+        return board;
+    }
+
+    /**
+     * Process sunk ships to infer water and update remaining fleet
+     */
+    private void processSunkShips(K[][] board, boolean[][] inferredWater) {
+        // Clear inferred water
+        for (int r = 0; r < 10; r++) {
+            Arrays.fill(inferredWater[r], false);
+        }
+
+        // Find sunk clusters not yet processed
+        for (int r = 0; r < 10; r++) {
+            for (int c = 0; c < 10; c++) {
+                if (board[r][c] == K.SUNK && !processedSunkClusters.contains(r + "," + c)) {
+                    // Mark entire cluster as processed
+                    List<P> cluster = new ArrayList<>();
+                    collectSunkCluster(board, r, c, new boolean[10][10], cluster);
+
+                    // Update remaining ships
+                    int clusterSize = cluster.size();
+                    if (clusterSize > 0) {
+                        Integer sizeObj = clusterSize;
+                        remainingShips.remove(sizeObj);
+                        // Mark all cells in cluster as processed
+                        for (P p : cluster) {
+                            processedSunkClusters.add(p.row + "," + p.col);
+                        }
+
+                        // Infer water around sunk ship (no-adjacent rule)
+                        if (enforceNoAdjacentRule) {
+                            for (P p : cluster) {
+                                for (int dr = -1; dr <= 1; dr++) {
+                                    for (int dc = -1; dc <= 1; dc++) {
+                                        int nr = p.row + dr;
+                                        int nc = p.col + dc;
+                                        if (nr >= 0 && nr < 10 && nc >= 0 && nc < 10) {
+                                            if (board[nr][nc] == K.UNKNOWN) {
+                                                inferredWater[nr][nc] = true;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
-    public String getStateDescription() {
-        switch (currentState) {
-            case RANDOM_SEARCH: return "Searching";
-            case HUNTING: return "Hunting";
-            case DESTROYING: return "Destroying";
-            case FINISHING: return "Finishing";
-            default: return "Unknown";
+    /**
+     * Collect all connected SUNK cells
+     */
+    private void collectSunkCluster(K[][] board, int r, int c, boolean[][] visited, List<P> cluster) {
+        if (r < 0 || r >= 10 || c < 0 || c >= 10 || visited[r][c]) return;
+        if (board[r][c] != K.SUNK) return;
+
+        visited[r][c] = true;
+        cluster.add(new P(r, c));
+
+        // Check 4-directional connectivity
+        collectSunkCluster(board, r-1, c, visited, cluster);
+        collectSunkCluster(board, r+1, c, visited, cluster);
+        collectSunkCluster(board, r, c-1, visited, cluster);
+        collectSunkCluster(board, r, c+1, visited, cluster);
+    }
+
+    /**
+     * Find the largest cluster of HIT cells
+     */
+    private List<P> findLargestHitCluster(K[][] board) {
+        boolean[][] visited = new boolean[10][10];
+        List<P> largest = new ArrayList<>();
+
+        for (int r = 0; r < 10; r++) {
+            for (int c = 0; c < 10; c++) {
+                if (board[r][c] == K.HIT && !visited[r][c]) {
+                    List<P> current = new ArrayList<>();
+                    collectHitCluster(board, r, c, visited, current);
+                    if (current.size() > largest.size()) {
+                        largest = current;
+                    }
+                }
+            }
+        }
+        return largest;
+    }
+
+    /**
+     * Collect all connected HIT cells
+     */
+    private void collectHitCluster(K[][] board, int r, int c, boolean[][] visited, List<P> cluster) {
+        if (r < 0 || r >= 10 || c < 0 || c >= 10 || visited[r][c]) return;
+        if (board[r][c] != K.HIT) return;
+
+        visited[r][c] = true;
+        cluster.add(new P(r, c));
+
+        // Check 4-directional connectivity
+        collectHitCluster(board, r-1, c, visited, cluster);
+        collectHitCluster(board, r+1, c, visited, cluster);
+        collectHitCluster(board, r, c-1, visited, cluster);
+        collectHitCluster(board, r, c+1, visited, cluster);
+    }
+
+    /**
+     * Build probability heatmap
+     */
+    private int[][] buildHeatMap(K[][] board, List<Integer> ships, List<P> hitCluster) {
+        int[][] heat = new int[10][10];
+
+        // If we have a hit cluster, only consider placements that cover the entire cluster
+        if (!hitCluster.isEmpty()) {
+            // Try to fit ships that can cover the cluster
+            int minSize = hitCluster.size();
+            int maxSize = 4; // Largest ship
+
+            for (int size : ships) {
+                if (size < minSize) continue;
+
+                // Try all placements that could cover the cluster
+                for (int r = 0; r < 10; r++) {
+                    for (int c = 0; c < 10; c++) {
+                        // Horizontal placement
+                        if (c + size <= 10) {
+                            boolean coversCluster = true;
+                            for (P p : hitCluster) {
+                                if (p.row != r || p.col < c || p.col >= c + size) {
+                                    coversCluster = false;
+                                    break;
+                                }
+                            }
+                            if (coversCluster && canPlaceShip(board, r, c, size, true)) {
+                                for (int i = 0; i < size; i++) {
+                                    if (board[r][c+i] == K.UNKNOWN) {
+                                        heat[r][c+i]++;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Vertical placement
+                        if (r + size <= 10) {
+                            boolean coversCluster = true;
+                            for (P p : hitCluster) {
+                                if (p.col != c || p.row < r || p.row >= r + size) {
+                                    coversCluster = false;
+                                    break;
+                                }
+                            }
+                            if (coversCluster && canPlaceShip(board, r, c, size, false)) {
+                                for (int i = 0; i < size; i++) {
+                                    if (board[r+i][c] == K.UNKNOWN) {
+                                        heat[r+i][c]++;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // Search mode: consider all valid placements of remaining ships
+            for (int size : ships) {
+                for (int r = 0; r < 10; r++) {
+                    for (int c = 0; c < 10; c++) {
+                        // Horizontal
+                        if (c + size <= 10 && canPlaceShip(board, r, c, size, true)) {
+                            for (int i = 0; i < size; i++) {
+                                if (board[r][c+i] == K.UNKNOWN) {
+                                    heat[r][c+i]++;
+                                }
+                            }
+                        }
+
+                        // Vertical
+                        if (r + size <= 10 && canPlaceShip(board, r, c, size, false)) {
+                            for (int i = 0; i < size; i++) {
+                                if (board[r+i][c] == K.UNKNOWN) {
+                                    heat[r+i][c]++;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return heat;
+    }
+
+    /**
+     * Check if a ship can be placed without overlapping known obstacles
+     */
+    private boolean canPlaceShip(K[][] board, int r, int c, int size, boolean horizontal) {
+        if (horizontal) {
+            for (int i = 0; i < size; i++) {
+                if (board[r][c+i] == K.MISS || board[r][c+i] == K.SUNK) {
+                    return false;
+                }
+            }
+        } else {
+            for (int i = 0; i < size; i++) {
+                if (board[r+i][c] == K.MISS || board[r+i][c] == K.SUNK) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Choose best shot based on heatmap and difficulty
+     */
+    private Coordinates chooseShot(K[][] board, int[][] heat, List<Integer> ships, List<P> hitCluster) {
+        List<P> candidates = new ArrayList<>();
+        int maxHeat = 0;
+
+        // Find cells with highest probability
+        for (int r = 0; r < 10; r++) {
+            for (int c = 0; c < 10; c++) {
+                if (board[r][c] == K.UNKNOWN && heat[r][c] > 0) {
+                    if (heat[r][c] > maxHeat) {
+                        maxHeat = heat[r][c];
+                        candidates.clear();
+                        candidates.add(new P(r, c));
+                    } else if (heat[r][c] == maxHeat) {
+                        candidates.add(new P(r, c));
+                    }
+                }
+            }
+        }
+
+        // If no candidates from probability, pick any unknown cell
+        if (candidates.isEmpty()) {
+            for (int r = 0; r < 10; r++) {
+                for (int c = 0; c < 10; c++) {
+                    if (board[r][c] == K.UNKNOWN) {
+                        candidates.add(new P(r, c));
+                    }
+                }
+            }
+        }
+
+        // If still no candidates (shouldn't happen), return random
+        if (candidates.isEmpty()) {
+            Coordinates coord = new Coordinates();
+            coord.setX((byte)(rng.nextInt(10)));
+            coord.setY((byte)(rng.nextInt(10)));
+            return coord;
+        }
+
+        // Apply difficulty-based randomness
+        float randomFactor = getRandomnessFactor();
+        if (rng.nextFloat() < randomFactor) {
+            // Random choice among candidates
+            P p = candidates.get(rng.nextInt(candidates.size()));
+            Coordinates coord = new Coordinates();
+            coord.setX((byte)p.row);
+            coord.setY((byte)p.col);
+            return coord;
+        } else {
+            // Choose best candidate (with tie-breaking heuristics)
+            P best = chooseBestCandidate(candidates, board, hitCluster);
+            Coordinates coord = new Coordinates();
+            coord.setX((byte)best.row);
+            coord.setY((byte)best.col);
+            return coord;
         }
     }
 
-    public int getHitStreak() {
-        return successfulHits;
-    }
-
-    public float getAccuracy() {
-        return totalShots > 0 ? (float) aiHits / totalShots : 0;
-    }
-
-    // Новые методы для управления адаптивной логикой
-
     /**
-     * Отключает адаптивную логику - AI будет играть на фиксированной максимальной сложности
+     * Get randomness factor based on difficulty
      */
-    public void disableAdaptiveLogic() {
-        adaptiveLogicEnabled = false;
-        adaptiveDifficulty = 0.95f; // Фиксируем на максимуме
-        System.out.println("AI adaptive logic DISABLED - playing at fixed maximum difficulty (95%)");
+    private float getRandomnessFactor() {
+        if (!adaptiveEnabled) {
+            return 0.1f; // Base randomness
+        }
+
+        // Higher adaptiveDifficulty = less randomness
+        return 0.1f + (0.3f * (1.0f - adaptiveDifficulty));
     }
 
     /**
-     * Включает адаптивную логику - AI будет адаптироваться по ходу игры
+     * Choose best candidate with tie-breaking
      */
-    public void enableAdaptiveLogic() {
-        adaptiveLogicEnabled = true;
-        System.out.println("AI adaptive logic ENABLED");
+    private P chooseBestCandidate(List<P> candidates, K[][] board, List<P> hitCluster) {
+        // If we're in target mode, prioritize cells adjacent to hits
+        if (!hitCluster.isEmpty()) {
+            // Check for cells adjacent to hit cluster
+            for (P candidate : candidates) {
+                for (P hit : hitCluster) {
+                    if ((Math.abs(candidate.row - hit.row) == 1 && candidate.col == hit.col) ||
+                        (Math.abs(candidate.col - hit.col) == 1 && candidate.row == hit.row)) {
+                        return candidate;
+                    }
+                }
+            }
+        }
+
+        // Otherwise use pattern-based selection (checkerboard parity helps efficiency)
+        List<P> parityCandidates = new ArrayList<>();
+        for (P p : candidates) {
+            if ((p.row + p.col) % 2 == 0) { // Even parity
+                parityCandidates.add(p);
+            }
+        }
+
+        if (!parityCandidates.isEmpty()) {
+            return parityCandidates.get(rng.nextInt(parityCandidates.size()));
+        }
+
+        // Fallback to random from candidates
+        return candidates.get(rng.nextInt(candidates.size()));
     }
 
     /**
-     * Принудительно устанавливает уровень сложности (0.0 - 1.0)
-     * @param value уровень сложности от 0.0 (очень легко) до 1.0 (очень сложно)
+     * Main entry: choose next shot coordinate (x=row, y=col).
      */
-    public void setAdaptiveDifficulty(float value) {
-        this.adaptiveDifficulty = MathUtils.clamp(value, 0.1f, 1.0f);
-        System.out.println("AI adaptive difficulty set to: " + String.format("%.0f", adaptiveDifficulty * 100) + "%");
+    public Coordinates makeMove(Cell[][] playerFieldMatrix) {
+        if (playerFieldMatrix == null || playerFieldMatrix.length != 10) {
+            return randomFallback(playerFieldMatrix);
+        }
+
+        K[][] board = toKnown(playerFieldMatrix);
+
+        // Update remaining ships and inferred water around sunk ships (optional no-adjacent rule)
+        boolean[][] inferredWater = new boolean[10][10];
+        processSunkShips(board, inferredWater);
+
+        // Convert inferred water into virtual MISS to tighten placements and to avoid shooting there.
+        if (enforceNoAdjacentRule) {
+            for (int r = 0; r < 10; r++) {
+                for (int c = 0; c < 10; c++) {
+                    if (inferredWater[r][c] && board[r][c] == K.UNKNOWN) {
+                        board[r][c] = K.MISS;
+                    }
+                }
+            }
+        }
+
+        // Target mode if we have open wounds
+        List<P> hitCluster = findLargestHitCluster(board);
+
+        // Build heatmap based on remaining ships and current hits
+        int[][] heat = buildHeatMap(board, remainingShips, hitCluster);
+
+        // Choose best shot according to difficulty
+        return chooseShot(board, heat, remainingShips, hitCluster);
     }
 
     /**
-     * Проверяет, включена ли адаптивная логика
-     * @return true если адаптивная логика включена
+     * Fallback: random cell
      */
-    public boolean isAdaptiveLogicEnabled() {
-        return adaptiveLogicEnabled;
+    private Coordinates randomFallback(Cell[][] field) {
+        Coordinates coord = new Coordinates();
+        if (field == null || field.length == 0) {
+            coord.setX((byte)0);
+            coord.setY((byte)0);
+            return coord;
+        }
+
+        List<P> unknowns = new ArrayList<>();
+        for (int r = 0; r < 10; r++) {
+            for (int c = 0; c < 10; c++) {
+                if (field[r][c].getTip() == CELL_TYPE.UNOPENED ||
+                    field[r][c].getTip() == CELL_TYPE.UNOPENED_OCCUPIED) {
+                    unknowns.add(new P(r, c));
+                }
+            }
+        }
+
+        if (unknowns.isEmpty()) {
+            coord.setX((byte)(rng.nextInt(10)));
+            coord.setY((byte)(rng.nextInt(10)));
+        } else {
+            P p = unknowns.get(rng.nextInt(unknowns.size()));
+            coord.setX((byte)p.row);
+            coord.setY((byte)p.col);
+        }
+        return coord;
+    }
+
+    /**
+     * Update AI with result of a shot (for learning/adaptive behavior)
+     */
+    public void updateHitResult(int row, int col, Cell[][] field, boolean wasHit) {
+        if (adaptiveEnabled) {
+            // Simple adaptive logic: adjust difficulty based on hit/miss ratio
+            // In a more advanced implementation, you'd track success rate and adjust
+            if (wasHit) {
+                // Slightly increase difficulty on hit
+                adaptiveDifficulty = Math.min(1.0f, adaptiveDifficulty + 0.02f);
+            } else {
+                // Slightly decrease difficulty on miss
+                adaptiveDifficulty = Math.max(0.0f, adaptiveDifficulty - 0.01f);
+            }
+        }
     }
 }
