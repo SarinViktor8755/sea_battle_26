@@ -242,7 +242,7 @@ public class BattleRenderer {
 
         // ===== 2) Final score (top) =====
         if (largeFont != null) {
-            largeFont.getData().setScale(1.5f * scaleAnim);
+            largeFont.getData().setScale(1.05f * scaleAnim);
             tempColor.set(Color.GREEN);
             tempColor.a = textAlpha;
             largeFont.setColor(tempColor);
@@ -257,7 +257,7 @@ public class BattleRenderer {
 
         // ===== 3) Victory / Defeat =====
         if (largeFont != null) {
-            largeFont.getData().setScale(1.7f * scaleAnim);
+            largeFont.getData().setScale(1.85f * scaleAnim);
             tempColor.set(playerWon ? Color.GREEN : Color.RED);
             tempColor.a = textAlpha;
             largeFont.setColor(tempColor);
@@ -273,7 +273,7 @@ public class BattleRenderer {
 
         // ===== 4) Player statistics =====
         if (font != null) {
-            font.getData().setScale(1.25f * scaleAnim);
+            font.getData().setScale(1.35f * scaleAnim);
             tempColor.set(Color.CYAN);
             tempColor.a = textAlpha;
             font.setColor(tempColor);
@@ -283,7 +283,7 @@ public class BattleRenderer {
             font.draw(batch, playerTitle, VIRTUAL_WIDTH / 2f - glyphLayout.width / 2f, y);
             y -= 30f * scaleAnim;
 
-            font.getData().setScale(1.05f * scaleAnim);
+            font.getData().setScale(1.18f * scaleAnim);
             tempColor.set(Color.WHITE);
             tempColor.a = textAlpha;
             font.setColor(tempColor);
@@ -307,7 +307,7 @@ public class BattleRenderer {
 
         // ===== 5) Opponent statistics =====
         if (font != null) {
-            font.getData().setScale(1.25f * scaleAnim);
+            font.getData().setScale(1.35f * scaleAnim);
             tempColor.set(Color.ORANGE);
             tempColor.a = textAlpha;
             font.setColor(tempColor);
@@ -317,7 +317,7 @@ public class BattleRenderer {
             font.draw(batch, opponentTitle, VIRTUAL_WIDTH / 2f - glyphLayout.width / 2f, y);
             y -= 30f * scaleAnim;
 
-            font.getData().setScale(1.05f * scaleAnim);
+            font.getData().setScale(1.18f * scaleAnim);
             tempColor.set(Color.WHITE);
             tempColor.a = textAlpha;
             font.setColor(tempColor);
@@ -336,10 +336,10 @@ public class BattleRenderer {
             font.draw(batch, accText, leftBlockX, y);
 
             // ===== 6) Continue hint (only after animation finished) =====
-            if (battleScreen.isStatisticsAnimFinished()) {
+            if (battleScreen.canCloseStatisticsNow()) {
                 String continueText = I18n.t("battle.tap_continue");
 
-                float baseScale = 0.72f * scaleAnim;
+                float baseScale = 0.82f * scaleAnim;
                 font.getData().setScale(baseScale);
 
                 glyphLayout.setText(font, continueText);
@@ -562,4 +562,3 @@ public class BattleRenderer {
         }
     }
 }
-

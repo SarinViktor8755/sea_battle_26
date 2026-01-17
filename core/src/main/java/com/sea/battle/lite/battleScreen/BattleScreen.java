@@ -81,6 +81,10 @@ public class BattleScreen implements Screen {
     private float statisticsAnimTime = 0f;
     private float statisticsAnimValue = 1f; // 0..1 (Interpolation)
     private boolean statisticsAnimFinished = true;
+
+    // NEW: minimum time to keep statistics visible after it fully appeared
+    private static final float STATISTICS_MIN_VISIBLE_AFTER_APPEAR = 1.5f;
+    private float statisticsVisibleTimer = 0f;
     private static final float GAME_OVER_DELAY = 1.5f;
 
     private boolean victorySoundPlayed = false;
@@ -207,6 +211,10 @@ public class BattleScreen implements Screen {
         gameFinished = false;
         showContinuePrompt = false;
         showStatistics = false;
+        statisticsAnimTime = 0f;
+        statisticsAnimValue = 1f;
+        statisticsAnimFinished = true;
+        statisticsVisibleTimer = 0f;
         gameOverTimer = 0f;
         playerTurn = true;
         inputProcessor.updateSelection(-1, -1, false);
@@ -602,6 +610,18 @@ public class BattleScreen implements Screen {
             statisticsAnimValue = Interpolation.pow5In.apply(t);
             if (t >= 1f) statisticsAnimFinished = true;
         }
+
+        // NEW: start counting only after the statistics panel fully appeared
+        if (showStatistics) {
+            if (statisticsAnimFinished) {
+                statisticsVisibleTimer += delta;
+            } else {
+                statisticsVisibleTimer = 0f;
+            }
+        } else {
+            statisticsVisibleTimer = 0f;
+        }
+
         if (aiIsThinking && !gameFinished) {
             aiThinkingTimer -= delta;
             if (aiThinkingTimer <= 0) {
@@ -672,6 +692,9 @@ public class BattleScreen implements Screen {
             if (showStatistics) {
                 // While the appear animation is playing, ignore taps.
                 if (!statisticsAnimFinished) return;
+
+                // NEW: keep visible at least 1.5s after fully appeared
+                if (statisticsVisibleTimer < STATISTICS_MIN_VISIBLE_AFTER_APPEAR) return;
 
                 showStatistics = false;
                 handleContinueClick();
@@ -929,6 +952,9 @@ public class BattleScreen implements Screen {
             statisticsAnimValue = 0f;
             statisticsAnimFinished = false;
 
+            // NEW: reset hold timer
+            statisticsVisibleTimer = 0f;
+
             playerTurn = true;
             inputProcessor.updateSelection(-1, -1, false);
 
@@ -1040,6 +1066,7 @@ public class BattleScreen implements Screen {
         statisticsAnimTime = 0f;
         statisticsAnimValue = 1f;
         statisticsAnimFinished = true;
+        statisticsVisibleTimer = 0f;
         gameOverTimer = 0f;
         pause = 0;
 
@@ -1099,6 +1126,13 @@ public class BattleScreen implements Screen {
 
     public boolean isStatisticsAnimFinished() {
         return statisticsAnimFinished;
+    }
+
+    // NEW: close statistics only after it fully appeared and stayed visible long enough
+    public boolean canCloseStatisticsNow() {
+        return showStatistics
+            && statisticsAnimFinished
+            && statisticsVisibleTimer >= STATISTICS_MIN_VISIBLE_AFTER_APPEAR;
     }
 
     // ===== Screen lifecycle =====
