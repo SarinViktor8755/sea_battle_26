@@ -97,13 +97,13 @@ public class MainMenuScreen implements Screen, InputProcessor {
         updateButtonTexts(); // Обновляем тексты сразу
 
         ShaderProgram.pedantic = false;
-        flagShader = new ShaderProgram(
-            Gdx.files.internal("shaders/flag.vert"),
-            Gdx.files.internal("shaders/flag.frag")
-        );
-        if (!flagShader.isCompiled()) {
-            System.err.println("Shader compilation failed: " + flagShader.getLog());
-        }
+//        flagShader = new ShaderProgram(
+//            Gdx.files.internal("shaders/flag.vert"),
+//            Gdx.files.internal("shaders/flag.frag")
+//        );
+//        if (!flagShader.isCompiled()) {
+//            System.err.println("Shader compilation failed: " + flagShader.getLog());
+//        }
     }
 
     private void createButtons() {
@@ -260,11 +260,9 @@ public class MainMenuScreen implements Screen, InputProcessor {
 
         String lang = I18n.lang(); // "ru" / "en"
         String logoKey = "en".equalsIgnoreCase(lang) ? TILE_EN : TILE_RU;
-
         Texture logoTex = game.getAssetManager().getTexture(game.getAssetManager().getTitleLogoKey());
-
-
-        logoAnimTime += delta;
+       // logoTex.setFilter(Texture.TextureFilter.Linear,Texture.TextureFilter.Linear);
+        logoAnimTime += delta ;
 
 // синус от -1 до +1 с периодом 1.5с
 

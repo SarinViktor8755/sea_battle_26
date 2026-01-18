@@ -99,6 +99,8 @@ public class AssetManager {
 
         manager.finishLoading();
         System.out.println("Assets loaded successfully");
+
+
     }
 
 

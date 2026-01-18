@@ -117,7 +117,7 @@ public class SearchingOpponentScreen implements Screen, InputProcessor {
         drawTextWithShadow(titleFont, I18n.t("mp.search.title"),
             MainGame.VIRTUAL_WIDTH / 2f - 220,
             MainGame.VIRTUAL_HEIGHT - 140,
-            Color.CYAN, 4);
+            Color.FOREST, 4);
 
         drawTextWithShadow(font, I18n.t("mp.search.text"),
             MainGame.VIRTUAL_WIDTH / 2f - 260,

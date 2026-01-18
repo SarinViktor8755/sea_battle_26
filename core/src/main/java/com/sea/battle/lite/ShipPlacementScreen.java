@@ -456,7 +456,7 @@ public class ShipPlacementScreen implements Screen {
         if (titleFont == null) titleFont = font;
 
         // Label styles
-        skin.add("title", new Label.LabelStyle(titleFont, new Color(0.1f, 0.8f, 1f, 1f)));
+        skin.add("title", new Label.LabelStyle(titleFont, Color.TAN));
         skin.add("normal", new Label.LabelStyle(font, Color.WHITE));
 
         // ===== IMPORTANT FIX: register TextButton style with name "btn" =====
@@ -534,7 +534,7 @@ public class ShipPlacementScreen implements Screen {
         fieldSlot.setSize(fieldWidth, fieldHeight);
 
         // Layout
-        root.add(titleLabel).padTop(50).expandX().fillX().height(100).row();
+        root.add(titleLabel).padTop(100).expandX().fillX().height(100).row();
         root.add().expandY().fillY().row();
 
         Table bottom = new Table();
