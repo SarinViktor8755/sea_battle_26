@@ -132,6 +132,7 @@ public class BattleScreen implements Screen {
     private Label scoreLabel;
     private Label shipsLabel;
     private TextButton menuBtn;
+    private TextButton muteBtn;
 
     private FieldSlot playerFieldSlot;
     private FieldSlot opponentFieldSlot;
@@ -228,14 +229,22 @@ public class BattleScreen implements Screen {
         // Обновляем тексты
         updateLocalizedTexts();
     }
-
     private void updateLocalizedTexts() {
         if (menuBtn != null) {
             menuBtn.setText(I18n.t("common.menu"));
         }
+        updateMuteButtonText();
         updateTurnLabel();
         updateScoreLabel();
         updateShipsLabel();
+    }
+
+    private void updateMuteButtonText() {
+        if (muteBtn == null) return;
+        // Localized label via I18n
+        muteBtn.setText(SoundManager.isMuted()
+            ? I18n.t("common.unmute")
+            : I18n.t("common.mute"));
     }
 
     private void updateTurnLabel() {
@@ -438,8 +447,7 @@ public class BattleScreen implements Screen {
         root.setFillParent(true);
         root.top().padTop(8).padLeft(10).padRight(10);
         stage.addActor(root);
-
-        // Header row: MENU on the LEFT (like before)
+        // Header row: MENU on the LEFT + MUTE on the RIGHT (mirrors MENU)
         menuBtn = new TextButton("", skin, "btnMenu");
         menuBtn.getLabel().setAlignment(Align.center);
         menuBtn.addListener(new ClickListener() {
@@ -448,10 +456,36 @@ public class BattleScreen implements Screen {
             }
         });
 
+        muteBtn = new TextButton("", skin, "btnMenu");
+        muteBtn.getLabel().setAlignment(Align.center);
+        muteBtn.addListener(new ClickListener() {
+            @Override public void clicked(InputEvent event, float x, float y) {
+                boolean wasMuted = SoundManager.isMuted();
+
+                // Click sound should be heard both ways:
+                // - if muting -> play click BEFORE muting
+                // - if unmuting -> unmute first, THEN play click
+                if (!wasMuted) {
+                    SoundManager.playButtonClick();
+                    SoundManager.toggleMute();
+                } else {
+                    SoundManager.toggleMute();
+                    SoundManager.playButtonClick();
+                }
+
+                // In BattleScreen we keep background music off
+                SoundManager.stopBackgroundMusic();
+
+                updateMuteButtonText();
+            }
+        });
+
         Table header = new Table();
         header.left();
         header.add(menuBtn).size(120, 44).left();
         header.add().expandX().fillX();
+        header.add(muteBtn).size(120, 44).right();
+
         root.add(header).expandX().fillX().row();
 
         // Player field slot (TOP)
@@ -1168,3 +1202,4 @@ public class BattleScreen implements Screen {
 
     private static class FieldSlot extends Actor { }
 }
+
