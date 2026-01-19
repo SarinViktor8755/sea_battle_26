@@ -1,6 +1,5 @@
 package com.sea.battle.lite.battleScreen;
 
-import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
@@ -8,7 +7,7 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Interpolation;
 
-import com.sea.battle.lite.AssetManager;
+import com.sea.battle.lite.service.AssetManager;
 import com.sea.battle.lite.MainGame;
 import com.sea.battle.lite.playing_field.CELL_TYPE;
 import com.sea.battle.lite.playing_field.Cell;

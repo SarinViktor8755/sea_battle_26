@@ -6,7 +6,6 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.TimeUtils;
-import com.sea.battle.lite.AssetManager;
 import com.sea.battle.lite.MainGame;
 
 public class AshParticleSystem {

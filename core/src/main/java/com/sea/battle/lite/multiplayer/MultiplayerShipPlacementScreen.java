@@ -7,7 +7,7 @@ import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 
 import com.sea.battle.lite.MainGame;
-import com.sea.battle.lite.ShipPlacementScreen;
+import com.sea.battle.lite.ship_placement.ShipPlacementScreen;
 import com.sea.battle.lite.service.I18n;
 
 /**

@@ -25,10 +25,10 @@ import com.badlogic.gdx.utils.viewport.FitViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
 import com.badlogic.gdx.math.Vector2;
 
-import com.sea.battle.lite.AssetManager;
+import com.sea.battle.lite.service.AssetManager;
 import com.sea.battle.lite.MainGame;
 import com.sea.battle.lite.multiplayer.MainMenuScreen;
-import com.sea.battle.lite.ShipPlacementScreen;
+import com.sea.battle.lite.ship_placement.ShipPlacementScreen;
 import com.sea.battle.lite.playing_field.CELL_TYPE;
 import com.sea.battle.lite.playing_field.Cell;
 import com.sea.battle.lite.playing_field.Field;

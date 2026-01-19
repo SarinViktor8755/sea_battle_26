@@ -1,4 +1,4 @@
-package com.sea.battle.lite;
+package com.sea.battle.lite.ship_placement;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.InputMultiplexer;
@@ -31,6 +31,7 @@ import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.viewport.Viewport;
+import com.sea.battle.lite.MainGame;
 import com.sea.battle.lite.battleScreen.BattleScreen;
 import com.sea.battle.lite.multiplayer.MainMenuScreen;
 import com.sea.battle.lite.playing_field.CELL_TYPE;
@@ -38,6 +39,7 @@ import com.sea.battle.lite.playing_field.Cell;
 import com.sea.battle.lite.playing_field.Field;
 import com.sea.battle.lite.playing_field.Ship;
 import com.sea.battle.lite.service.AshParticleSystem;
+import com.sea.battle.lite.service.AssetManager;
 import com.sea.battle.lite.service.I18n;
 import com.sea.battle.lite.service.SoundManager;
 
