@@ -20,8 +20,6 @@ import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Base64Coder;
 import com.sea.battle.lite.AssetManager;
 import com.sea.battle.lite.MainGame;
-import com.sea.battle.lite.PlayWithFriendScreen;
-import com.sea.battle.lite.SearchingOpponentScreen;
 import com.sea.battle.lite.service.AshParticleSystem;
 import com.sea.battle.lite.service.I18n;
 import com.sea.battle.lite.service.NetCmd;
