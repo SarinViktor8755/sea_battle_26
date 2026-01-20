@@ -20,6 +20,7 @@ public class AssetManager {
     private Music backgroundMusic;
 
     // === Ключи текстур ===
+    public static final String BUTTON_SMALL = "littel_button";
     public static final String CONNECT = "connect_icon";
     public static final String BACKGROUND = "background";
     public static final String SHIP_CELL = "ship_cell";
@@ -78,6 +79,7 @@ public class AssetManager {
 
         loadTexture("button.png", MENU_BUTTON_BG);
         loadTexture("list_statistic.png", LIST_STATISTIC);
+        loadTexture("littel_button.png", BUTTON_SMALL);
 
         // Звуки
         loadSoundInPriority("water_hit", "bulk");

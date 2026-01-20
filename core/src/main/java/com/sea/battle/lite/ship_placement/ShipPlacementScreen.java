@@ -74,6 +74,9 @@ public class ShipPlacementScreen implements Screen {
     private Label errorLabel;
     private Label instructionsLabel;
 
+
+    // NEW: multiplayer readiness indicator (shown in multiplayer)
+    protected Label opponentReadyLabel;
     // buttons requested
     private TextButton autoArrangeBtn;
     private TextButton startBattleBtn;
@@ -186,8 +189,7 @@ public class ShipPlacementScreen implements Screen {
     public static void clearSavedPlacement() {
         lastPlacement = null;
     }
-
-    private void saveCurrentPlacement() {
+    protected void saveCurrentPlacement() {
         lastPlacement = new ArrayList<>();
         for (Ship ship : placedShips) {
             Ship copy = new Ship();
@@ -528,7 +530,7 @@ public class ShipPlacementScreen implements Screen {
         backBtn.getLabel().setFontScale(1.15f);
 
         attachScaledClick(autoArrangeBtn, this::autoArrangeShips);
-        attachScaledClick(startBattleBtn, this::startBattle);
+        attachScaledClick(startBattleBtn, this::onStartBattlePressed);
         attachScaledClick(backBtn, this::goBackToMenu);
 
         fieldSlot = new FieldSlot();
@@ -546,6 +548,12 @@ public class ShipPlacementScreen implements Screen {
         bottom.add(statusLabel).height(30).padBottom(2).row();
         bottom.add(errorLabel).height(22).padBottom(6).row();
 
+
+        // NEW: opponent readiness (blank for single player)
+        opponentReadyLabel = new Label("", skin, "normal");
+        opponentReadyLabel.setAlignment(Align.center);
+        opponentReadyLabel.setFontScale(0.95f);
+        bottom.add(opponentReadyLabel).height(22).center().padBottom(6).row();
         bottom.add(fieldSlot).size(fieldWidth, fieldHeight).center().padBottom(10).row();
 
         bottom.add(instructionsLabel).height(26).center().padBottom(10).row();
@@ -899,7 +907,6 @@ public class ShipPlacementScreen implements Screen {
         updateFieldFromShips();
         statusMessage = I18n.t("placement.status.cannot_rotate_blocked");
     }
-
     private void startBattle() {
         checkPlacementValidity();
 
@@ -1154,6 +1161,46 @@ public class ShipPlacementScreen implements Screen {
     private static class FieldSlot extends Actor { }
 
     // =========================
+    // Multiplayer extension points
+    // =========================
+
+    /** Called by START BATTLE button. Multiplayer screen overrides this to send placement instead of instantly starting battle. */
+    protected void onStartBattlePressed() {
+        startBattle();
+    }
+
+    /** Set opponent readiness line (multiplayer only). */
+    protected void setOpponentLine(String text) {
+        if (opponentReadyLabel != null) opponentReadyLabel.setText(text == null ? "" : text);
+    }
+
+    /** Get START BATTLE button (multiplayer may disable it). */
+    protected TextButton getStartBattleButton() {
+        return startBattleBtn;
+    }
+
+    /**
+     * Validate current placement, set statusMessage if invalid, and save current placement into ShipPlacementScreen.lastPlacement.
+     * Returns true if placement is ready to be sent to server.
+     */
+    protected boolean validateAndSavePlacementForNetwork() {
+        checkPlacementValidity();
+
+        if (!validPlacement) {
+            statusMessage = String.format(I18n.t("placement.error.invalid_placement"), placementError);
+            if (statusLabel != null) statusLabel.setText(statusMessage);
+            return false;
+        }
+        if (!allShipsPlaced) {
+            statusMessage = I18n.t("placement.error.place_all_first");
+            if (statusLabel != null) statusLabel.setText(statusMessage);
+            return false;
+        }
+
+        saveCurrentPlacement();
+        return true;
+    }
+    // =========================
     // Multiplayer helpers (used by MultiplayerShipPlacementScreen)
     // =========================
     public void mpForceAutoArrange() { autoArrangeShips(); }
@@ -1161,3 +1208,4 @@ public class ShipPlacementScreen implements Screen {
     public boolean mpIsAllShipsPlaced() { return allShipsPlaced; }
     public boolean mpIsPlacementValid() { return validPlacement; }
 }
+

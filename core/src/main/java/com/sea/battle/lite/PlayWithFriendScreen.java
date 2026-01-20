@@ -26,22 +26,22 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
     // Colors
     private static final Color GREEN = new Color(0.20f, 1.00f, 0.25f, 1f);
-    private static final Color RED   = new Color(1.00f, 0.25f, 0.25f, 1f);
+    private static final Color RED = new Color(1.00f, 0.25f, 0.25f, 1f);
 
-    private static final Color BOX_BLUE        = new Color(0.10f, 0.25f, 0.85f, 0.95f);
+    private static final Color BOX_BLUE = new Color(0.10f, 0.25f, 0.85f, 0.95f);
     private static final Color BOX_BLUE_ACTIVE = new Color(0.14f, 0.34f, 0.98f, 0.98f);
-    private static final Color BOX_BORDER      = new Color(0.95f, 0.95f, 0.98f, 0.95f);
+    private static final Color BOX_BORDER = new Color(0.95f, 0.95f, 0.98f, 0.95f);
 
     // Scales
-    private static final float TITLE_SCALE = 1.20f;   // "Ваш номер комнаты: 123456"
-    private static final float LABEL_SCALE = 1.05f;   // "КОД КОМНАТЫ ДРУГА"
+    private static final float TITLE_SCALE = 1.20f;
+    private static final float LABEL_SCALE = 1.05f;
     private static final float STATUS_OK_SCALE  = 1.00f;
-    private static final float STATUS_ERR_SCALE = 1.25f; // предупреждения крупнее
+    private static final float STATUS_ERR_SCALE = 1.25f;
 
     private final MainGame game;
     private final Viewport viewport;
 
-    private final com.sea.battle.lite.service.AssetManager assets;
+    private final AssetManager assets;
     private final BitmapFont titleFont;
     private final BitmapFont font;
     private final GlyphLayout glyph = new GlyphLayout();
@@ -61,6 +61,9 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
     private String myRoomCode = "";
     private String lastLang = "";
 
+    // NEW: last room we attempted to join (friend room)
+    private String lastJoinRoom = "";
+
     // Status override (error) shown over "connected"
     private String statusOverrideKey = "";   // i18n key: mp.friend.status.*
     private long statusOverrideUntilMs = 0L;
@@ -75,7 +78,7 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
     private float boxStartX;
     private float boxY;
 
-    // Status line must be ABOVE connect button
+    // Status line above connect button
     private float statusY;
 
     public PlayWithFriendScreen(MainGame game) {
@@ -185,14 +188,13 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         game.getBatch().setProjectionMatrix(game.getCamera().combined);
         shapes.setProjectionMatrix(game.getCamera().combined);
 
-        // ---- background + texts + buttons
         game.getBatch().begin();
 
         if (bgTex != null) {
             game.getBatch().draw(bgTex, 0, 0, MainGame.VIRTUAL_WIDTH, MainGame.VIRTUAL_HEIGHT);
         }
 
-        // 1) Ваш номер комнаты: XXXXXX (ОДНОЙ строкой)
+        // Your room line
         String yourLabel = tOr("mp.friend.your_room_label", isRu() ? "Ваш номер комнаты:" : "Your room code:");
         String codeToShow = (myRoomCode == null || myRoomCode.trim().isEmpty())
             ? tOr("mp.friend.your_room_wait", "...")
@@ -201,13 +203,13 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         float yRoomLine = MainGame.VIRTUAL_HEIGHT - 210f;
         drawCenteredFitWidthColored(titleFont, yourLine, yRoomLine, TITLE_SCALE, GREEN, MainGame.VIRTUAL_WIDTH * 0.92f);
 
-        // 2) Короткая подпись над полями
+        // Label above boxes
         String friendLabel = tOr("mp.friend.friend_room_label",
             isRu() ? "КОД КОМНАТЫ ДРУГА" : "FRIEND ROOM CODE");
         float yFriend = boxY + boxH + 65f;
         drawCenteredFitWidthColored(titleFont, friendLabel, yFriend, LABEL_SCALE, GREEN, MainGame.VIRTUAL_WIDTH * 0.92f);
 
-        // 3) Статус над кнопкой "Подключиться"
+        // Status above connect button
         StatusLine st = resolveStatusLine();
         if (st.text != null && !st.text.isEmpty()) {
             float scale = st.isError ? STATUS_ERR_SCALE : STATUS_OK_SCALE;
@@ -222,7 +224,7 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
         game.getBatch().end();
 
-        // ---- boxes (filled blue)
+        // Boxes
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         for (int i = 0; i < CODE_LEN; i++) {
             float x = boxStartX + i * (boxW + boxGap);
@@ -231,7 +233,6 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         }
         shapes.end();
 
-        // borders
         shapes.begin(ShapeRenderer.ShapeType.Line);
         shapes.setColor(BOX_BORDER);
         for (int i = 0; i < CODE_LEN; i++) {
@@ -240,7 +241,6 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         }
         shapes.end();
 
-        // digits
         game.getBatch().begin();
         drawDigits();
         game.getBatch().end();
@@ -262,14 +262,12 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
     private StatusLine resolveStatusLine() {
         long now = System.currentTimeMillis();
 
-        // Error override has priority (red, big)
         if (now < statusOverrideUntilMs && statusOverrideKey != null && !statusOverrideKey.isEmpty()) {
             String txt = I18n.t(statusOverrideKey);
             if (txt == null || txt.trim().isEmpty() || txt.equals(statusOverrideKey)) txt = "ERROR";
             return new StatusLine(txt, RED, true);
         }
 
-        // Otherwise show "Connected to server" (green)
         MultiplayerScreen.ConnectionState st = MultiplayerScreen.getSharedConnectionState();
         String name = (st == null) ? "" : st.name();
         if ("CONNECTED".equals(name)) {
@@ -293,7 +291,6 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
             hadConnected = true;
             return;
         }
-
         if (!hadConnected) return;
 
         if ("DISCONNECTED".equals(name) || "ERROR".equals(name)) {
@@ -325,11 +322,9 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
         float x = (MainGame.VIRTUAL_WIDTH - glyph.width) / 2f;
 
-        // shadow
         f.setColor(0f, 0f, 0f, 0.70f);
         f.draw(game.getBatch(), glyph, x + 2f, y - 2f);
 
-        // main
         f.setColor(color);
         f.draw(game.getBatch(), glyph, x, y);
 
@@ -419,14 +414,65 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         // 104|XXXXXX -> your room code
         if (line.startsWith("104|")) {
             String[] p = line.split("\\|");
-            if (p.length >= 2) {
-                myRoomCode = p[1].trim();
-            }
+            if (p.length >= 2) myRoomCode = p[1].trim();
             MultiplayerScreen.setSharedStatusMessage("");
             return;
         }
 
-        // 106|b64Name|ROOM -> paired (go to placement)
+        // 900|error_code -> show warning (red)
+        if (line.startsWith("900|")) {
+            String[] p = line.split("\\|");
+            String code = (p.length >= 2) ? p[1].trim().toLowerCase() : "invalid_code";
+
+            if (code.contains("room_offline")) showStatusOverride("mp.friend.status.room_offline", 4000L);
+            else if (code.contains("cannot_join_self")) showStatusOverride("mp.friend.status.cannot_join_self", 4000L);
+            else if (code.contains("room_full")) showStatusOverride("mp.friend.status.room_full", 4000L);
+            else showStatusOverride("mp.friend.status.invalid", 3000L);
+
+            MultiplayerScreen.setSharedStatusMessage("");
+            return;
+        }
+
+        // NEW: 201|yourReady|oppReady|b64OppName
+        if (line.startsWith("201|")) {
+            String[] p = line.split("\\|");
+            // expected: 201|0|1|QUk=
+            if (p.length >= 4) {
+                int yourReady = safeParseInt(p[1], 0);
+                int oppReady  = safeParseInt(p[2], 0);
+                String oppB64 = p[3].trim();
+
+                String opponentName;
+                try { opponentName = Base64Coder.decodeString(oppB64); }
+                catch (Exception e) { opponentName = "Opponent"; }
+
+                // REQUIRED by you: if oppReady==1 -> go placement screen
+                if (oppReady == 1) {
+                    String room = (lastJoinRoom != null && !lastJoinRoom.trim().isEmpty())
+                        ? lastJoinRoom.trim()
+                        : (myRoomCode != null ? myRoomCode.trim() : "");
+
+                    MultiplayerScreen.setSharedStatusMessage("");
+
+                    if (Gdx.app.getType() == Application.ApplicationType.Android) {
+                        Gdx.input.setOnscreenKeyboardVisible(false);
+                    }
+
+                    // Use room as matchId
+                    game.setScreenWithTransition(new MultiplayerShipPlacementScreen(game, room, opponentName, 60));
+                    return;
+                }
+
+                // else: just ignore or keep status
+                MultiplayerScreen.setSharedStatusMessage("");
+                return;
+            }
+
+            MultiplayerScreen.setSharedStatusMessage("");
+            return;
+        }
+
+        // 106|b64Name|ROOM -> paired (also support this)
         if (line.startsWith("106|")) {
             String[] p = line.split("\\|");
             if (p.length >= 3) {
@@ -443,32 +489,14 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
                     Gdx.input.setOnscreenKeyboardVisible(false);
                 }
 
-                // matchId = room
                 game.setScreenWithTransition(new MultiplayerShipPlacementScreen(game, room, opponentName, 60));
-            }
-            return;
-        }
-
-        // 900|error_code -> show warning (red)
-        if (line.startsWith("900|")) {
-            String[] p = line.split("\\|");
-            String code = (p.length >= 2) ? p[1].trim().toLowerCase() : "invalid_code";
-
-            if (code.contains("room_offline")) {
-                showStatusOverride("mp.friend.status.room_offline", 4000L);
-            } else if (code.contains("cannot_join_self")) {
-                showStatusOverride("mp.friend.status.cannot_join_self", 4000L);
-            } else if (code.contains("room_full")) {
-                showStatusOverride("mp.friend.status.room_full", 4000L);
             } else {
-                showStatusOverride("mp.friend.status.invalid", 3000L);
+                MultiplayerScreen.setSharedStatusMessage("");
             }
-
-            MultiplayerScreen.setSharedStatusMessage("");
             return;
         }
 
-        // Fallback: if server sends raw text error
+        // Fallback: raw text error tokens
         String low = line.toLowerCase();
         if (low.contains("room_offline")) showStatusOverride("mp.friend.status.room_offline", 4000L);
         else if (low.contains("cannot_join_self")) showStatusOverride("mp.friend.status.cannot_join_self", 4000L);
@@ -477,6 +505,11 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
             showStatusOverride("mp.friend.status.invalid", 3000L);
 
         MultiplayerScreen.setSharedStatusMessage("");
+    }
+
+    private int safeParseInt(String s, int def) {
+        try { return Integer.parseInt(s.trim()); }
+        catch (Exception e) { return def; }
     }
 
     // -------------------- Input helpers --------------------
@@ -498,6 +531,8 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
             return;
         }
         String room = getEnteredCode();
+        lastJoinRoom = room; // NEW: remember
+
         MultiplayerScreen.sendCommand("JOIN|" + room);
 
         if (Gdx.app.getType() == Application.ApplicationType.Android) {
@@ -594,7 +629,6 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
             }
             return true;
         }
-
         return false;
     }
 

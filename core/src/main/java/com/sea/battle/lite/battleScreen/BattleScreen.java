@@ -9,6 +9,7 @@ import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.NinePatch;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Interpolation;
 import com.badlogic.gdx.scenes.scene2d.Stage;
@@ -74,8 +75,6 @@ public class BattleScreen implements Screen {
     private boolean showStatistics = false;
     private float gameOverTimer = 0f;
 
-
-
     // Statistics appear animation
     private static final float STATISTICS_APPEAR_DURATION = 0.5f;
     private float statisticsAnimTime = 0f;
@@ -124,7 +123,7 @@ public class BattleScreen implements Screen {
 
     // ===== Scene2D UI (Tables) =====
     private Stage stage;
-    private Skin skin;
+    private static Skin uiSkin; // Статический Skin для повторного использования
     private Texture uiWhiteTexture;
 
     private Table root;
@@ -229,6 +228,7 @@ public class BattleScreen implements Screen {
         // Обновляем тексты
         updateLocalizedTexts();
     }
+
     private void updateLocalizedTexts() {
         if (menuBtn != null) {
             menuBtn.setText(I18n.t("common.menu"));
@@ -398,57 +398,24 @@ public class BattleScreen implements Screen {
 
     // ===== UI build =====
     private void buildUi() {
-        disposeUiIfNeeded();
-
-        // 1x1 white texture for drawables
-        Pixmap pm = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
-        pm.setColor(Color.WHITE);
-        pm.fill();
-        uiWhiteTexture = new Texture(pm);
-        pm.dispose();
-
-        skin = new Skin();
-        skin.add("white", uiWhiteTexture);
-
-        // Fonts
-        BitmapFont fontNormal = assetManager.getFont("normal");
-        BitmapFont fontSmall  = assetManager.getFont("small");
-        BitmapFont fontLarge  = assetManager.getFont("large");
-
-        if (fontNormal == null) fontNormal = new BitmapFont();
-        if (fontSmall  == null) fontSmall  = fontNormal;
-        if (fontLarge  == null) fontLarge  = fontNormal;
-
-        // Label styles
-        Label.LabelStyle normal = new Label.LabelStyle(fontNormal, Color.WHITE);
-        Label.LabelStyle blue = new Label.LabelStyle(fontNormal, UI_BLUE);
-        Label.LabelStyle blueSmall = new Label.LabelStyle(fontSmall, UI_BLUE);
-
-        skin.add("normal", normal);
-        skin.add("blue", blue);
-        skin.add("blueSmall", blueSmall);
-
-        // Button style (normal)
-        TextButton.TextButtonStyle btn = new TextButton.TextButtonStyle();
-        btn.font = fontNormal;
-        btn.fontColor = Color.WHITE;
-        btn.up = skin.newDrawable("white", new Color(0.2f, 0.2f, 0.4f, 0.95f));
-        btn.down = skin.newDrawable("white", new Color(0.1f, 0.1f, 0.3f, 0.95f));
-        skin.add("btn", btn);
-
-        // Button style for MENU (bigger font)
-        TextButton.TextButtonStyle btnMenu = new TextButton.TextButtonStyle(btn);
-        btnMenu.font = fontLarge;
-        skin.add("btnMenu", btnMenu);
-
+        // Создаем новый Stage если нужно
+        if (stage != null) {
+            stage.dispose();
+        }
         stage = new Stage(viewport, batch);
+
+        // Создаем Skin только если он еще не создан
+        if (uiSkin == null) {
+            createSkin();
+        }
 
         root = new Table();
         root.setFillParent(true);
         root.top().padTop(8).padLeft(10).padRight(10);
         stage.addActor(root);
+
         // Header row: MENU on the LEFT + MUTE on the RIGHT (mirrors MENU)
-        menuBtn = new TextButton("", skin, "btnMenu");
+        menuBtn = new TextButton("", uiSkin, "btnMenu");
         menuBtn.getLabel().setAlignment(Align.center);
         menuBtn.addListener(new ClickListener() {
             @Override public void clicked(InputEvent event, float x, float y) {
@@ -456,7 +423,7 @@ public class BattleScreen implements Screen {
             }
         });
 
-        muteBtn = new TextButton("", skin, "btnMenu");
+        muteBtn = new TextButton("", uiSkin, "btnMenu");
         muteBtn.getLabel().setAlignment(Align.center);
         muteBtn.addListener(new ClickListener() {
             @Override public void clicked(InputEvent event, float x, float y) {
@@ -496,29 +463,37 @@ public class BattleScreen implements Screen {
         root.add().expandY().fillY().row();
 
         // Info block BETWEEN fields: turn label + midBar
-        turnLabel = new Label("", skin, "normal");
+        turnLabel = new Label("", uiSkin, "normal");
         turnLabel.setAlignment(Align.center);
 
         // SCORE smaller, ships as before
-        scoreLabel = new Label("", skin, "normal");
-        shipsLabel = new Label("", skin, "blue");
+        scoreLabel = new Label("", uiSkin, "normal");
+        shipsLabel = new Label("", uiSkin, "blue");
 
         Table midBar = new Table();
-        midBar.add(scoreLabel).expandX().left();
-        midBar.add(shipsLabel).right();
+        // Добавляем паддинг для отодвигания от краев рамки
+        midBar.add(scoreLabel).expandX().left().padLeft(30);  // Отодвигаем scoreLabel левее
+        midBar.add(shipsLabel).right().padRight(30);          // Отодвигаем shipsLabel правее
 
-        // Dark semi-transparent background
-        Pixmap bgPixmap = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
-        bgPixmap.setColor(new Color(0, 0, 0, 0.7f));
-        bgPixmap.fill();
-        bgTexture = new Texture(bgPixmap);
-        bgPixmap.dispose();
-        skin.add("dark_bg", bgTexture);
+        // Используем текстуру button.png для фона info блока
+        Texture buttonTex = assetManager.getTexture(AssetManager.MENU_BUTTON_BG);
+        com.badlogic.gdx.scenes.scene2d.utils.Drawable infoBgDrawable;
+
+        if (buttonTex != null) {
+            // Создаем NinePatch для корректного растяжения текстуры button.png
+            NinePatch patch = new NinePatch(buttonTex, 12, 12, 12, 12); // Берем по 12 пикселей с каждой стороны для сохранения скруглений
+            infoBgDrawable = new com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable(patch);
+        } else {
+            // Fallback на темный фон если текстура не найдена
+            infoBgDrawable = uiSkin.newDrawable("white", new Color(0, 0, 0, 0.7f));
+        }
 
         Table info = new Table();
+        // Добавляем верхний отступ, чтобы поднять весь блок выше между полями
+        info.padTop(20 );  // Поднимаем блок на 15 пикселей выше
         info.add(turnLabel).expandX().center().padBottom(4).row();
         info.add(midBar).expandX().fillX().row();
-        info.setBackground(skin.newDrawable("dark_bg"));
+        info.setBackground(infoBgDrawable);
 
         root.add(info).expandX().fillX().padBottom(8).row();
 
@@ -534,19 +509,82 @@ public class BattleScreen implements Screen {
         layoutDirty = true;
     }
 
+    private void createSkin() {
+        uiSkin = new Skin();
+
+        // Используем готовую текстуру из AssetManager (не создаем заново)
+        Texture buttonTex = assetManager.getTexture("littel_button");
+        if (buttonTex == null) {
+            // Fallback: создаем простую белую текстуру
+            System.out.println("littel_button texture not found in AssetManager, using fallback");
+            Pixmap pm = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
+            pm.setColor(Color.WHITE);
+            pm.fill();
+            buttonTex = new Texture(pm);
+            pm.dispose();
+            uiWhiteTexture = buttonTex; // Сохраняем для dispose
+        } else {
+            uiWhiteTexture = null; // Не управляем этой текстурой - она из AssetManager
+        }
+
+        // Добавляем текстуру в Skin (используем "white" для совместимости)
+        if (buttonTex != null) {
+            uiSkin.add("white", buttonTex);
+        } else {
+            // Если текстура не найдена, создаем белую пиксельную текстуру
+            Pixmap pm = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
+            pm.setColor(Color.WHITE);
+            pm.fill();
+            Texture whiteTex = new Texture(pm);
+            pm.dispose();
+            uiSkin.add("white", whiteTex);
+            uiWhiteTexture = whiteTex; // Сохраняем для dispose
+        }
+
+        // Fonts
+        BitmapFont fontNormal = assetManager.getFont("normal");
+        BitmapFont fontSmall  = assetManager.getFont("small");
+        BitmapFont fontLarge  = assetManager.getFont("large");
+
+        if (fontNormal == null) fontNormal = new BitmapFont();
+        if (fontSmall  == null) fontSmall  = fontNormal;
+        if (fontLarge  == null) fontLarge  = fontNormal;
+
+        // Label styles
+        Label.LabelStyle normal = new Label.LabelStyle(fontNormal, Color.WHITE);
+        Label.LabelStyle blue = new Label.LabelStyle(fontNormal, UI_BLUE);
+        Label.LabelStyle blueSmall = new Label.LabelStyle(fontSmall, UI_BLUE);
+
+        uiSkin.add("normal", normal);
+        uiSkin.add("blue", blue);
+        uiSkin.add("blueSmall", blueSmall);
+
+        // Button style (normal) - используем текстуру littel_button.png
+        TextButton.TextButtonStyle btn = new TextButton.TextButtonStyle();
+        btn.font = fontNormal;
+        btn.fontColor = Color.WHITE;
+
+        // Создаем Drawable с правильным цветом
+        com.badlogic.gdx.scenes.scene2d.utils.Drawable upDrawable = uiSkin.newDrawable("white", Color.WHITE);
+        com.badlogic.gdx.scenes.scene2d.utils.Drawable downDrawable = uiSkin.newDrawable("white", new Color(0.8f, 0.8f, 0.8f, 1f));
+
+        btn.up = upDrawable;
+        btn.down = downDrawable;
+        uiSkin.add("btn", btn);
+
+        // Button style for MENU (bigger font)
+        TextButton.TextButtonStyle btnMenu = new TextButton.TextButtonStyle(btn);
+        btnMenu.font = fontLarge;
+        uiSkin.add("btnMenu", btnMenu);
+    }
+
     private void disposeUiIfNeeded() {
         if (stage != null) {
             stage.dispose();
             stage = null;
         }
-        if (skin != null) {
-            skin.dispose();
-            skin = null;
-        }
-        if (uiWhiteTexture != null) {
-            uiWhiteTexture.dispose();
-            uiWhiteTexture = null;
-        }
+        // Не удаляем uiSkin - он статический и используется повторно
+        // Не удаляем uiWhiteTexture здесь
     }
 
     private void computeFieldSizeForUi() {
@@ -635,7 +673,6 @@ public class BattleScreen implements Screen {
                 showContinuePrompt = true;
             }
         }
-
 
         // Statistics panel appear animation (0.5s)
         if (showStatistics && !statisticsAnimFinished) {
@@ -1196,10 +1233,27 @@ public class BattleScreen implements Screen {
     public void dispose() {
         if (renderer != null) renderer.dispose();
         disposeUiIfNeeded();
+
+        // Dispose текстуры только если мы создали ее сами (fallback)
+        if (uiWhiteTexture != null) {
+            uiWhiteTexture.dispose();
+            uiWhiteTexture = null;
+        }
+
+        // Не удаляем bgTexture - он больше не создается отдельно
+        // Вместо этого используем Drawable из Skin
+
         tempShipCellsPool.clear();
         resetBatchState();
     }
 
+    // Статический метод для очистки ресурсов при выходе из игры
+    public static void disposeStaticResources() {
+        if (uiSkin != null) {
+            uiSkin.dispose();
+            uiSkin = null;
+        }
+    }
+
     private static class FieldSlot extends Actor { }
 }
-
