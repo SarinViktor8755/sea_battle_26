@@ -10,7 +10,7 @@ public final class NetDebug {
     public static volatile boolean ENABLED = true;
 
     /** Скрывать heartbeat (ping/pong), чтобы не засорять консоль */
-    public static volatile boolean HIDE_HEARTBEAT = true;
+    public static volatile boolean HIDE_HEARTBEAT = false;
 
     /** Маскировать токены в строках вида TOKEN:xxxx или "token":"xxxx" */
     public static volatile boolean MASK_TOKENS = true;
@@ -69,3 +69,4 @@ public final class NetDebug {
         return out;
     }
 }
+

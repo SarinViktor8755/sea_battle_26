@@ -25,6 +25,7 @@ import com.sea.battle.lite.MainGame;
 import com.sea.battle.lite.service.AshParticleSystem;
 import com.sea.battle.lite.service.I18n;
 import com.sea.battle.lite.service.NetCmd;
+import com.sea.battle.lite.service.NetDebug;
 import com.sea.battle.lite.service.PreferencesManager;
 import com.sea.battle.lite.service.SimpleButton;
 import com.sea.battle.lite.service.SoundManager;
@@ -396,6 +397,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
                 String message = String.format("UPDATE_NAME:%s|TOKEN:%s", encodedName, encodedToken);
 
                 if (out != null && !out.checkError()) {
+                    NetDebug.tx("MP", message);
                     out.println(message);
                     out.flush();
                     if (!out.checkError()) {
@@ -404,6 +406,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
                 }
             } catch (Exception e) {
                 nameSentToServer = false;
+                NetDebug.err("MP", "sendPlayerNameToServer exception: " + e.getMessage(), e);
             }
         });
     }
@@ -528,7 +531,9 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         String encodedToken = Base64Coder.encodeString(playerToken);
 
         String message = String.format("NAME:%s|TOKEN:%s|VERSION:1.0", encodedName, encodedToken);
+        NetDebug.tx("MP", message);
         out.println(message);
+        out.flush();
         if (out.checkError()) throw new IOException("Failed to send data");
     }
 
@@ -536,7 +541,9 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         long start = System.currentTimeMillis();
         while (System.currentTimeMillis() - start < timeoutMs) {
             if (in != null && in.ready()) {
-                return in.readLine();
+                String line = in.readLine();
+                if (line != null) NetDebug.rx("MP", line.trim());
+                return line;
             }
             if (socket == null || socket.isClosed() || !socket.isConnected()) {
                 throw new IOException("Socket closed while reading");
@@ -582,6 +589,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
+            NetDebug.err("MP", "monitorConnection exception: " + e.getMessage(), e);
             handleConnectionLost();
         } finally {
             isMonitoring.set(false);
@@ -602,6 +610,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         long now = System.currentTimeMillis();
         if (now - lastHeartbeatTime > HEARTBEAT_INTERVAL) {
             if (out != null && !out.checkError()) {
+                NetDebug.tx("MP", "ping");
                 out.println("ping");
                 out.flush();
                 lastHeartbeatTime = now;
@@ -619,10 +628,14 @@ public class MultiplayerScreen implements Screen, InputProcessor {
                 String line = in.readLine();
                 if (line == null) return;
 
+                String trimmed = line.trim();
+                if (!trimmed.isEmpty()) NetDebug.rx("MP", trimmed);
+
                 lastActivityTime = System.currentTimeMillis();
-                parseIncomingLine(line.trim());
+                parseIncomingLine(trimmed);
             }
         } catch (IOException e) {
+            NetDebug.err("MP", "readAvailableLines IOException: " + e.getMessage(), e);
             handleConnectionLost();
         }
     }
@@ -836,11 +849,14 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         if (staticConnectionState != ConnectionState.CONNECTED) return false;
         try {
             if (out != null && !out.checkError()) {
+                NetDebug.tx("MP", cmd);
                 out.println(cmd);
                 out.flush();
                 return !out.checkError();
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            NetDebug.err("MP", "sendCommand exception: " + e.getMessage() + " cmd=" + cmd, e);
+        }
         return false;
     }
 
@@ -1432,3 +1448,4 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         }
     }
 }
+

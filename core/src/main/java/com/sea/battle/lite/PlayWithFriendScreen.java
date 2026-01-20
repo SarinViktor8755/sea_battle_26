@@ -12,7 +12,6 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Base64Coder;
 import com.badlogic.gdx.utils.viewport.Viewport;
 import com.sea.battle.lite.multiplayer.MultiplayerScreen;
@@ -25,10 +24,24 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
     private static final int CODE_LEN = 6;
 
+    // Colors
+    private static final Color GREEN = new Color(0.20f, 1.00f, 0.25f, 1f);
+    private static final Color RED   = new Color(1.00f, 0.25f, 0.25f, 1f);
+
+    private static final Color BOX_BLUE        = new Color(0.10f, 0.25f, 0.85f, 0.95f);
+    private static final Color BOX_BLUE_ACTIVE = new Color(0.14f, 0.34f, 0.98f, 0.98f);
+    private static final Color BOX_BORDER      = new Color(0.95f, 0.95f, 0.98f, 0.95f);
+
+    // Scales
+    private static final float TITLE_SCALE = 1.20f;   // "Ваш номер комнаты: 123456"
+    private static final float LABEL_SCALE = 1.05f;   // "КОД КОМНАТЫ ДРУГА"
+    private static final float STATUS_OK_SCALE  = 1.00f;
+    private static final float STATUS_ERR_SCALE = 1.25f; // предупреждения крупнее
+
     private final MainGame game;
     private final Viewport viewport;
 
-    private final AssetManager assets;
+    private final com.sea.battle.lite.service.AssetManager assets;
     private final BitmapFont titleFont;
     private final BitmapFont font;
     private final GlyphLayout glyph = new GlyphLayout();
@@ -39,25 +52,31 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
     private final Texture bgTex;
     private final Texture buttonTex;
 
-    // Bottom buttons
     private SimpleButton connectBtn;
     private SimpleButton backBtn;
 
-    // Input boxes (friend code)
     private final char[] digits = new char[CODE_LEN];
     private int cursor = 0;
 
-    // Your room code from server (share to friend)
     private String myRoomCode = "";
-    private String statusLine = "";
     private String lastLang = "";
 
-    // Layout
+    // Status override (error) shown over "connected"
+    private String statusOverrideKey = "";   // i18n key: mp.friend.status.*
+    private long statusOverrideUntilMs = 0L;
+
+    private boolean hadConnected = false;
+    private boolean returningToMp = false;
+
+    // Layout for 6 boxes
     private float boxW = 62f;
     private float boxH = 78f;
     private float boxGap = 14f;
     private float boxStartX;
     private float boxY;
+
+    // Status line must be ABOVE connect button
+    private float statusY;
 
     public PlayWithFriendScreen(MainGame game) {
         this.game = game;
@@ -70,12 +89,27 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         this.bgTex = assets.getTexture(AssetManager.BACKGROUND);
         this.buttonTex = assets.getTexture(AssetManager.MENU_BUTTON_BG);
 
+        for (int i = 0; i < CODE_LEN; i++) digits[i] = '\0';
+
         buildLayout();
         updateLocalizedTexts();
+        lastLang = I18n.lang();
 
-        // Create room on server -> server returns "104|XXXXXX"
+        // Create room (server returns: 104|XXXXXX)
         MultiplayerScreen.sendCommand("12");
-        statusLine = tr("mp.friend.creating_room", isRu() ? "Создаю комнату..." : "Creating room...");
+    }
+
+    private boolean isRu() {
+        String lang = I18n.lang();
+        return lang != null && lang.toLowerCase().startsWith("ru");
+    }
+
+    private static String tOr(String key, String fallback) {
+        String v = I18n.t(key);
+        if (v == null) return fallback;
+        v = v.trim();
+        if (v.isEmpty() || v.equals(key)) return fallback;
+        return v;
     }
 
     private void buildLayout() {
@@ -86,37 +120,29 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
         float x = MainGame.VIRTUAL_WIDTH / 2f - btnW / 2f;
 
-        backBtn = new SimpleButton(x, bottom, btnW, btnH, "BACK");
-        connectBtn = new SimpleButton(x, bottom + btnH + gap, btnW, btnH, "CONNECT");
+        backBtn = new SimpleButton(x, bottom, btnW, btnH, "");
+        connectBtn = new SimpleButton(x, bottom + btnH + gap, btnW, btnH, "");
 
+        // Boxes centered
         float total = CODE_LEN * boxW + (CODE_LEN - 1) * boxGap;
         boxStartX = MainGame.VIRTUAL_WIDTH / 2f - total / 2f;
 
+        // Boxes above buttons
         boxY = connectBtn.y + connectBtn.height + 140f;
-    }
 
-    private boolean isRu() {
-        String lang = I18n.lang();
-        return lang != null && lang.toLowerCase().startsWith("ru");
-    }
-
-    private String tr(String key, String fallback) {
-        String v = I18n.t(key);
-        if (v == null) return fallback;
-        v = v.trim();
-        if (v.isEmpty() || v.equals(key)) return fallback;
-        return v;
+        // Status line above connect button
+        statusY = connectBtn.y + connectBtn.height + 35f;
     }
 
     private void updateLocalizedTexts() {
-        connectBtn.text = tr("mp.friend.connect", isRu() ? "ПОДКЛЮЧИТЬСЯ" : "CONNECT");
+        connectBtn.text = tOr("mp.friend.connect", isRu() ? "ПОДКЛЮЧИТЬСЯ" : "CONNECT");
 
-        String backText = I18n.t("common.back_to_menu");
-        if (backText == null || backText.trim().isEmpty() || backText.trim().equals("common.back_to_menu")) {
-            backText = I18n.t("common.back");
+        String backText = I18n.t("mp.btn.back_to_mp");
+        if (backText == null || backText.trim().isEmpty() || backText.trim().equals("mp.btn.back_to_mp")) {
+            backText = I18n.t("common.back_to_menu");
         }
-        if (backText == null || backText.trim().isEmpty() || backText.trim().equals("common.back")) {
-            backText = isRu() ? "В МЕНЮ" : "BACK TO MENU";
+        if (backText == null || backText.trim().isEmpty() || backText.trim().equals("common.back_to_menu")) {
+            backText = isRu() ? "НАЗАД" : "BACK";
         }
         backBtn.text = backText;
     }
@@ -129,6 +155,10 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         lastLang = I18n.lang();
         updateLocalizedTexts();
 
+        MultiplayerScreen.ConnectionState st = MultiplayerScreen.getSharedConnectionState();
+        hadConnected = (st != null && "CONNECTED".equals(st.name()));
+        returningToMp = false;
+
         if (Gdx.app.getType() == Application.ApplicationType.Android) {
             Gdx.input.setOnscreenKeyboardVisible(true);
         }
@@ -137,6 +167,8 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
     @Override
     public void render(float delta) {
         pollNetwork();
+        checkConnectionLostAndReturn();
+        if (returningToMp) return;
 
         if (!I18n.lang().equals(lastLang)) {
             lastLang = I18n.lang();
@@ -153,80 +185,156 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         game.getBatch().setProjectionMatrix(game.getCamera().combined);
         shapes.setProjectionMatrix(game.getCamera().combined);
 
+        // ---- background + texts + buttons
         game.getBatch().begin();
 
-        // background only (без синей панели)
         if (bgTex != null) {
             game.getBatch().draw(bgTex, 0, 0, MainGame.VIRTUAL_WIDTH, MainGame.VIRTUAL_HEIGHT);
         }
 
-        // Title
-        drawCentered(titleFont,
-            tr("mp.friend.title", isRu() ? "С ДРУГОМ" : "WITH FRIEND"),
-            MainGame.VIRTUAL_HEIGHT - 60f,
-            1.10f);
+        // 1) Ваш номер комнаты: XXXXXX (ОДНОЙ строкой)
+        String yourLabel = tOr("mp.friend.your_room_label", isRu() ? "Ваш номер комнаты:" : "Your room code:");
+        String codeToShow = (myRoomCode == null || myRoomCode.trim().isEmpty())
+            ? tOr("mp.friend.your_room_wait", "...")
+            : myRoomCode.trim();
+        String yourLine = yourLabel + " " + codeToShow;
+        float yRoomLine = MainGame.VIRTUAL_HEIGHT - 210f;
+        drawCenteredFitWidthColored(titleFont, yourLine, yRoomLine, TITLE_SCALE, GREEN, MainGame.VIRTUAL_WIDTH * 0.92f);
 
-        // Your code from server
-        String yourLabel = tr("mp.friend.your_room_label", isRu() ? "Ваш номер комнаты:" : "Your room code:");
-        String yourLine = yourLabel + " " + (myRoomCode.isEmpty()
-            ? tr("mp.friend.your_room_wait", "...")
-            : myRoomCode);
-        drawCentered(font, yourLine, MainGame.VIRTUAL_HEIGHT - 125f, 1.0f);
+        // 2) Короткая подпись над полями
+        String friendLabel = tOr("mp.friend.friend_room_label",
+            isRu() ? "КОД КОМНАТЫ ДРУГА" : "FRIEND ROOM CODE");
+        float yFriend = boxY + boxH + 65f;
+        drawCenteredFitWidthColored(titleFont, friendLabel, yFriend, LABEL_SCALE, GREEN, MainGame.VIRTUAL_WIDTH * 0.92f);
 
-        // Label above boxes
-        drawCentered(font,
-            tr("mp.friend.room_label", isRu() ? "НОМЕР КОМНАТЫ" : "ROOM NUMBER"),
-            boxY + boxH + 90f,
-            1.10f);
-
-        // Center instruction text
-        String help = tr("mp.friend.help_text",
-            isRu()
-                ? "Вы должны ввести номер комнаты.\n"
-                + "Можно: (1) ввести 6-значный номер комнаты друга и подключиться к нему, "
-                + "или (2) отправить другу ваш номер комнаты выше — он подключится к вам."
-                : "Enter a 6-digit room code.\n"
-                + "You can: (1) enter your friend's room code to join them, "
-                + "or (2) share your room code above so your friend can join you.");
-        drawWrappedCentered(font, help,
-            MainGame.VIRTUAL_WIDTH / 2f,
-            boxY + boxH + 155f,
-            MainGame.VIRTUAL_WIDTH * 0.84f,
-            1.02f);
-
-        if (statusLine != null && !statusLine.isEmpty()) {
-            drawCentered(font, statusLine, boxY + boxH + 55f, 1.0f);
+        // 3) Статус над кнопкой "Подключиться"
+        StatusLine st = resolveStatusLine();
+        if (st.text != null && !st.text.isEmpty()) {
+            float scale = st.isError ? STATUS_ERR_SCALE : STATUS_OK_SCALE;
+            drawCenteredFitWidthColored(font, st.text, statusY, scale, st.color, MainGame.VIRTUAL_WIDTH * 0.92f);
         }
+
+        // Buttons
+        drawTexturedButton(connectBtn);
+        drawTexturedButton(backBtn);
+        drawButtonText(connectBtn, 1.35f);
+        drawButtonText(backBtn, 1.35f);
 
         game.getBatch().end();
 
-        // Boxes outline + active highlight
+        // ---- boxes (filled blue)
         shapes.begin(ShapeRenderer.ShapeType.Filled);
-        shapes.setColor(0f, 0f, 0f, 0.25f);
-        float ax = boxStartX + cursor * (boxW + boxGap);
-        shapes.rect(ax, boxY, boxW, boxH);
+        for (int i = 0; i < CODE_LEN; i++) {
+            float x = boxStartX + i * (boxW + boxGap);
+            shapes.setColor(i == cursor ? BOX_BLUE_ACTIVE : BOX_BLUE);
+            shapes.rect(x, boxY, boxW, boxH);
+        }
         shapes.end();
 
+        // borders
         shapes.begin(ShapeRenderer.ShapeType.Line);
-        shapes.setColor(0.95f, 0.95f, 0.98f, 0.95f);
+        shapes.setColor(BOX_BORDER);
         for (int i = 0; i < CODE_LEN; i++) {
             float x = boxStartX + i * (boxW + boxGap);
             shapes.rect(x, boxY, boxW, boxH);
         }
         shapes.end();
 
-        // Digits + bottom buttons
+        // digits
         game.getBatch().begin();
-
         drawDigits();
-
-        drawTexturedButton(connectBtn);
-        drawTexturedButton(backBtn);
-
-        drawButtonText(connectBtn, 1.35f);
-        drawButtonText(backBtn, 1.35f);
-
         game.getBatch().end();
+    }
+
+    // -------------------- Status logic --------------------
+
+    private static final class StatusLine {
+        final String text;
+        final Color color;
+        final boolean isError;
+        StatusLine(String text, Color color, boolean isError) {
+            this.text = text;
+            this.color = color;
+            this.isError = isError;
+        }
+    }
+
+    private StatusLine resolveStatusLine() {
+        long now = System.currentTimeMillis();
+
+        // Error override has priority (red, big)
+        if (now < statusOverrideUntilMs && statusOverrideKey != null && !statusOverrideKey.isEmpty()) {
+            String txt = I18n.t(statusOverrideKey);
+            if (txt == null || txt.trim().isEmpty() || txt.equals(statusOverrideKey)) txt = "ERROR";
+            return new StatusLine(txt, RED, true);
+        }
+
+        // Otherwise show "Connected to server" (green)
+        MultiplayerScreen.ConnectionState st = MultiplayerScreen.getSharedConnectionState();
+        String name = (st == null) ? "" : st.name();
+        if ("CONNECTED".equals(name)) {
+            return new StatusLine(tOr("mp.friend.status.connected",
+                isRu() ? "Подключено к серверу" : "CONNECTED TO SERVER"), GREEN, false);
+        }
+
+        return new StatusLine("", Color.WHITE, false);
+    }
+
+    private void showStatusOverride(String key, long ms) {
+        statusOverrideKey = key;
+        statusOverrideUntilMs = System.currentTimeMillis() + ms;
+    }
+
+    private void checkConnectionLostAndReturn() {
+        MultiplayerScreen.ConnectionState st = MultiplayerScreen.getSharedConnectionState();
+        String name = (st == null) ? "" : st.name();
+
+        if ("CONNECTED".equals(name)) {
+            hadConnected = true;
+            return;
+        }
+
+        if (!hadConnected) return;
+
+        if ("DISCONNECTED".equals(name) || "ERROR".equals(name)) {
+            returningToMp = true;
+            if (Gdx.app.getType() == Application.ApplicationType.Android) {
+                Gdx.input.setOnscreenKeyboardVisible(false);
+            }
+            game.setScreenWithTransition(new MultiplayerScreen(game));
+        }
+    }
+
+    // -------------------- Drawing helpers --------------------
+
+    private void drawCenteredFitWidthColored(BitmapFont f, String text, float y, float baseScale, Color color, float maxWidth) {
+        if (text == null) text = "";
+
+        float oldX = f.getData().scaleX;
+        float oldY = f.getData().scaleY;
+        Color oldColor = new Color(f.getColor());
+
+        f.getData().setScale(baseScale);
+        glyph.setText(f, text);
+
+        if (glyph.width > maxWidth && glyph.width > 0.001f) {
+            float k = maxWidth / glyph.width;
+            f.getData().setScale(baseScale * k);
+            glyph.setText(f, text);
+        }
+
+        float x = (MainGame.VIRTUAL_WIDTH - glyph.width) / 2f;
+
+        // shadow
+        f.setColor(0f, 0f, 0f, 0.70f);
+        f.draw(game.getBatch(), glyph, x + 2f, y - 2f);
+
+        // main
+        f.setColor(color);
+        f.draw(game.getBatch(), glyph, x, y);
+
+        f.getData().setScale(oldX, oldY);
+        f.setColor(oldColor);
     }
 
     private void drawDigits() {
@@ -250,42 +358,6 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
         titleFont.getData().setScale(oldX, oldY);
         titleFont.setColor(Color.WHITE);
-    }
-
-    private void drawCentered(BitmapFont f, String text, float y, float scale) {
-        if (text == null) text = "";
-        float oldX = f.getData().scaleX;
-        float oldY = f.getData().scaleY;
-        f.getData().setScale(scale);
-
-        glyph.setText(f, text);
-        float x = (MainGame.VIRTUAL_WIDTH - glyph.width) / 2f;
-
-        f.setColor(0f, 0f, 0f, 0.65f);
-        f.draw(game.getBatch(), glyph, x + 2f, y - 2f);
-        f.setColor(Color.WHITE);
-        f.draw(game.getBatch(), glyph, x, y);
-
-        f.getData().setScale(oldX, oldY);
-        f.setColor(Color.WHITE);
-    }
-
-    private void drawWrappedCentered(BitmapFont f, String text, float centerX, float topY, float width, float scale) {
-        if (text == null) text = "";
-        float oldX = f.getData().scaleX;
-        float oldY = f.getData().scaleY;
-        f.getData().setScale(scale);
-
-        glyph.setText(f, text, Color.WHITE, width, Align.center, true);
-        float x = centerX - width / 2f;
-
-        f.setColor(0f, 0f, 0f, 0.65f);
-        f.draw(game.getBatch(), glyph, x + 2f, topY - 2f);
-        f.setColor(Color.WHITE);
-        f.draw(game.getBatch(), glyph, x, topY);
-
-        f.getData().setScale(oldX, oldY);
-        f.setColor(Color.WHITE);
     }
 
     private void drawTexturedButton(SimpleButton b) {
@@ -336,25 +408,25 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         font.setColor(Color.WHITE);
     }
 
+    // -------------------- Network polling --------------------
+
     private void pollNetwork() {
         String line = MultiplayerScreen.getSharedStatusMessage();
         if (line == null) return;
         line = line.trim();
         if (line.isEmpty()) return;
 
-        // 104|ROOMCODE -> your room code
+        // 104|XXXXXX -> your room code
         if (line.startsWith("104|")) {
             String[] p = line.split("\\|");
             if (p.length >= 2) {
                 myRoomCode = p[1].trim();
-                statusLine = tr("mp.friend.wait_partner",
-                    isRu() ? "Ожидание второго игрока..." : "Waiting for partner...");
-                MultiplayerScreen.setSharedStatusMessage("");
             }
+            MultiplayerScreen.setSharedStatusMessage("");
             return;
         }
 
-        // 106|b64Name|ROOMCODE -> paired => go placement
+        // 106|b64Name|ROOM -> paired (go to placement)
         if (line.startsWith("106|")) {
             String[] p = line.split("\\|");
             if (p.length >= 3) {
@@ -362,23 +434,52 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
                 String room = p[2].trim();
 
                 String opponentName;
-                try {
-                    opponentName = Base64Coder.decodeString(oppNameB64);
-                } catch (Exception e) {
-                    opponentName = "Opponent";
-                }
+                try { opponentName = Base64Coder.decodeString(oppNameB64); }
+                catch (Exception e) { opponentName = "Opponent"; }
 
-                statusLine = tr("mp.friend.paired", isRu() ? "Вы играете с" : "Playing with") + " " + opponentName;
                 MultiplayerScreen.setSharedStatusMessage("");
 
                 if (Gdx.app.getType() == Application.ApplicationType.Android) {
                     Gdx.input.setOnscreenKeyboardVisible(false);
                 }
 
+                // matchId = room
                 game.setScreenWithTransition(new MultiplayerShipPlacementScreen(game, room, opponentName, 60));
             }
+            return;
         }
+
+        // 900|error_code -> show warning (red)
+        if (line.startsWith("900|")) {
+            String[] p = line.split("\\|");
+            String code = (p.length >= 2) ? p[1].trim().toLowerCase() : "invalid_code";
+
+            if (code.contains("room_offline")) {
+                showStatusOverride("mp.friend.status.room_offline", 4000L);
+            } else if (code.contains("cannot_join_self")) {
+                showStatusOverride("mp.friend.status.cannot_join_self", 4000L);
+            } else if (code.contains("room_full")) {
+                showStatusOverride("mp.friend.status.room_full", 4000L);
+            } else {
+                showStatusOverride("mp.friend.status.invalid", 3000L);
+            }
+
+            MultiplayerScreen.setSharedStatusMessage("");
+            return;
+        }
+
+        // Fallback: if server sends raw text error
+        String low = line.toLowerCase();
+        if (low.contains("room_offline")) showStatusOverride("mp.friend.status.room_offline", 4000L);
+        else if (low.contains("cannot_join_self")) showStatusOverride("mp.friend.status.cannot_join_self", 4000L);
+        else if (low.contains("room_full")) showStatusOverride("mp.friend.status.room_full", 4000L);
+        else if (low.contains("invalid") || low.contains("wrong") || low.contains("error"))
+            showStatusOverride("mp.friend.status.invalid", 3000L);
+
+        MultiplayerScreen.setSharedStatusMessage("");
     }
+
+    // -------------------- Input helpers --------------------
 
     private boolean isComplete() {
         for (int i = 0; i < CODE_LEN; i++) if (digits[i] == '\0') return false;
@@ -393,13 +494,10 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
     private void connectByCode() {
         if (!isComplete()) {
-            statusLine = tr("mp.friend.invalid_code", isRu() ? "Введите 6 цифр" : "Enter 6 digits");
+            showStatusOverride("mp.friend.status.invalid", 3000L);
             return;
         }
         String room = getEnteredCode();
-        statusLine = tr("mp.friend.joining",
-            isRu() ? "Подключение к комнате" : "Joining room") + " " + room;
-
         MultiplayerScreen.sendCommand("JOIN|" + room);
 
         if (Gdx.app.getType() == Application.ApplicationType.Android) {
@@ -410,10 +508,10 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
     private void inputDigit(char d) {
         if (d < '0' || d > '9') return;
         digits[cursor] = d;
-        cursor = Math.min(cursor + 1, CODE_LEN - 1);
-        int i = cursor;
+
+        int i = Math.min(cursor + 1, CODE_LEN - 1);
         while (i < CODE_LEN && digits[i] != '\0') i++;
-        if (i < CODE_LEN) cursor = i;
+        cursor = Math.min(i, CODE_LEN - 1);
     }
 
     private void backspace() {
@@ -437,13 +535,12 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
             float bx = boxStartX + i * (boxW + boxGap);
             float cx = bx + boxW / 2f;
             float dist = Math.abs(x - cx);
-            if (dist < bestDist) {
-                bestDist = dist;
-                best = i;
-            }
+            if (dist < bestDist) { bestDist = dist; best = i; }
         }
         cursor = best;
     }
+
+    // -------------------- InputProcessor --------------------
 
     @Override
     public boolean keyDown(int keycode) {
@@ -538,6 +635,8 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         backBtn.isPressed = false;
         return false;
     }
+
+    // -------------------- Screen --------------------
 
     @Override public void resize(int width, int height) { viewport.update(width, height, true); }
     @Override public void pause() {}
