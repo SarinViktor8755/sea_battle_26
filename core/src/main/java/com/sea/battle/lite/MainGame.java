@@ -7,7 +7,6 @@ import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
-import com.sea.battle.lite.multiplayer.MainMenuScreen;
 import com.sea.battle.lite.service.AshParticleSystem;
 import com.sea.battle.lite.service.AssetManager;
 import com.sea.battle.lite.service.I18n;

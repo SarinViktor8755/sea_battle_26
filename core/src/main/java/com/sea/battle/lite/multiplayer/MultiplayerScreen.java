@@ -18,6 +18,8 @@ import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Base64Coder;
+import com.sea.battle.lite.MainMenuScreen;
+import com.sea.battle.lite.PlayWithFriendScreen;
 import com.sea.battle.lite.service.AssetManager;
 import com.sea.battle.lite.MainGame;
 import com.sea.battle.lite.service.AshParticleSystem;
@@ -58,8 +60,8 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     private final BitmapFont font;
     private final BitmapFont titleFont;
 
-
     private Texture menuButtonBgTex; // button.png background
+
     // UI
     private Stage uiStage;
     private Skin uiSkin;
@@ -98,6 +100,13 @@ public class MultiplayerScreen implements Screen, InputProcessor {
 
     private static volatile ConnectionState staticConnectionState = ConnectionState.DISCONNECTED;
     private static volatile String staticStatusMessage = "";
+
+    // Last received 6-digit room code from server (104|XXXXXX)
+    private static volatile String staticRoomCode = "";
+
+    public static String getSharedRoomCode() {
+        return staticRoomCode;
+    }
 
     // Shared: match + room events (consumed by other screens)
     public static final class PendingMatch {
@@ -160,8 +169,22 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     private static final AtomicInteger connectionId = new AtomicInteger(0);
 
     // Server config
-    private static final String SERVER_HOST = "127.0.0.1";
-    private static final int SERVER_PORT = 442;
+    // Source of truth for defaults
+// Единственный источник адреса сервера (НЕ дублировать в других классах)
+    public static volatile String SERVER_HOST = "127.0.0.1";
+    public static volatile int SERVER_PORT = 442;
+
+    // (опционально) удобные геттеры/сеттеры
+    public static String getServerHost() { return SERVER_HOST; }
+    public static int getServerPort() { return SERVER_PORT; }
+
+    public static void setServer(String host, int port) {
+        if (host != null && !host.trim().isEmpty()) SERVER_HOST = host.trim();
+        if (port > 0 && port <= 65535) SERVER_PORT = port;
+    }
+
+    // Source of truth for current config (used everywhere: connect(), reconnect(), etc.)
+
 
     // Timers & timeouts
     private float connectionTimer = 0f;
@@ -188,7 +211,6 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         AssetManager assets = game.getAssetManager();
         this.font = assets.getFont("normal");
         this.titleFont = assets.getFont("title");
-
 
         this.menuButtonBgTex = assets.getTexture(AssetManager.MENU_BUTTON_BG);
         this.connectedIcon = assets.getTexture(AssetManager.CONNECT);
@@ -271,6 +293,9 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         uiSkin.add("default", style);
     }
 
+    public static String getHost() { return MultiplayerScreen.SERVER_HOST; }
+    public static int getPort() { return MultiplayerScreen.SERVER_PORT; }
+
     private void createButtons() {
         // Nick input (keep wide)
         float inputWidth  = MainGame.VIRTUAL_WIDTH * 0.85f;
@@ -334,7 +359,6 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             I18n.t("common.back_to_menu")
         );
     }
-
 
     private void updateLocalizedTexts() {
         if (findOpponentButton != null) findOpponentButton.text = I18n.t("mp.btn.find_opponent");
@@ -431,6 +455,9 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             isConnecting.set(true);
             updateStaticState(ConnectionState.CONNECTING, I18n.t("mp.detail.checking_server"));
 
+            // clear last room code (will be received from server as 104|XXXXXX)
+            staticRoomCode = "";
+
             cancelConnectionTask();
             connectionTask = connectionExecutor.submit(this::performConnection);
         }
@@ -445,7 +472,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             socket = new Socket();
             socket.setSoTimeout(SOCKET_TIMEOUT);
 
-            InetSocketAddress address = new InetSocketAddress(SERVER_HOST, SERVER_PORT);
+            InetSocketAddress address = new InetSocketAddress(getHost(), getPort());
             socket.connect(address, CONNECTION_TIMEOUT);
 
             out = new PrintWriter(socket.getOutputStream(), true);
@@ -456,6 +483,9 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             // read one line (welcome) BEFORE monitor starts
             String response = readWithTimeout(5000);
             if (response == null) throw new IOException("No response from server (timeout)");
+
+            // Server may send 104|XXXXXX (room code) or other protocol lines right after hello
+            try { parseIncomingLine(response.trim()); } catch (Exception ignored) {}
 
             Gdx.app.postRunnable(() -> {
                 updateStaticState(ConnectionState.CONNECTED, I18n.t("mp.conn.connected"));
@@ -481,7 +511,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         Socket test = null;
         try {
             test = new Socket();
-            test.connect(new InetSocketAddress(SERVER_HOST, SERVER_PORT), 1000);
+            test.connect(new InetSocketAddress(getHost(), getPort()), 1000);
             return true;
         } catch (IOException e) {
             return false;
@@ -617,7 +647,29 @@ public class MultiplayerScreen implements Screen, InputProcessor {
 
         if (code == NetCmd.S_ROOM_ID) {
             String roomId = (parts.length >= 2) ? parts[1] : "";
+
+            // Save room code for displaying on MultiplayerScreen
+            staticRoomCode = roomId;
+
+            // Keep for other screens (if needed)
             setPendingRoomId(roomId);
+
+            // Important: PlayWithFriendScreen polls shared status message for 104|...
+            staticStatusMessage = line;
+            return;
+        }
+
+        // 109|TOKEN|<b64token> (optional server response)
+        if (code == 109) {
+            if (parts.length >= 3) {
+                String tok = safeB64Decode(parts[2]);
+                if (tok != null && !tok.isEmpty()) {
+                    playerToken = tok;
+                    try {
+                        Gdx.app.getPreferences("sea_battle_prefs").putString("player_token", tok).flush();
+                    } catch (Exception ignored) {}
+                }
+            }
             return;
         }
 
@@ -630,6 +682,19 @@ public class MultiplayerScreen implements Screen, InputProcessor {
                 try { placeSec = Integer.parseInt(parts[3]); } catch (Exception ignored) {}
             }
             setPendingMatch(new PendingMatch(matchId, opponentName, placeSec));
+            return;
+        }
+
+        // Friend paired: 106|<b64(oppName)>|<roomCode>
+        if (code == 106) {
+            String opponentName = "";
+            String roomCode = "";
+            if (parts.length >= 2) opponentName = safeB64Decode(parts[1]);
+            if (parts.length >= 3) roomCode = parts[2];
+
+            // matchId используем как roomCode
+            setPendingMatch(new PendingMatch(roomCode, opponentName, 0));
+            staticStatusMessage = line; // пусть увидят другие экраны (не обязательно)
             return;
         }
 
@@ -795,7 +860,6 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         if (playWithFriendButton != null) playWithFriendButton.update(delta);
         if (backButton != null) backButton.update(delta);
 
-
         Gdx.gl.glClearColor(0.05f, 0.05f, 0.1f, 1);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
 
@@ -868,7 +932,17 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             case CONNECTED:
                 c = Color.GREEN;
                 text = I18n.t("mp.conn.connected");
-                detail = ""; // removed "Active"
+
+                String codeStr = (staticRoomCode == null || staticRoomCode.isEmpty()) ? "......" : staticRoomCode;
+                String fmt = I18n.t("mp.conn.number");
+                if (fmt == null || fmt.trim().isEmpty() || fmt.equals("mp.conn.number")) {
+                    fmt = "CONNECT NUMBER: %s";
+                }
+                try {
+                    detail = String.format(fmt, codeStr);
+                } catch (Exception e) {
+                    detail = "CONNECT NUMBER: " + codeStr;
+                }
                 break;
             case ERROR:
                 c = Color.RED;
@@ -970,7 +1044,6 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         batch.setColor(Color.WHITE);
     }
 
-
     private void drawButtonTextCentered(SimpleButton button, Color textColor, float desiredScale) {
         if (button == null || font == null) return;
 
@@ -1008,7 +1081,6 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         font.getData().setScale(oldScaleX, oldScaleY);
         font.setColor(oldColor);
     }
-
 
     private void drawEnhancedButton(SimpleButton button, Color baseColor, boolean enabled) {
         if (button == null) return;
@@ -1360,4 +1432,3 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         }
     }
 }
-

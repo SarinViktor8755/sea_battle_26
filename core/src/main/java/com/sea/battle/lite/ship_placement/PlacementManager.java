@@ -1,7 +1,7 @@
 package com.sea.battle.lite.ship_placement;
 
 import com.sea.battle.lite.MainGame;
-import com.sea.battle.lite.multiplayer.MainMenuScreen;
+import com.sea.battle.lite.MainMenuScreen;
 import com.sea.battle.lite.service.SimpleButton;
 import com.sea.battle.lite.playing_field.CELL_TYPE;
 import com.sea.battle.lite.playing_field.Cell;

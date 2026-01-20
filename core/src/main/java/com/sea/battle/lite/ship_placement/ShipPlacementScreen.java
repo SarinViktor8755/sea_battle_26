@@ -33,7 +33,7 @@ import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.viewport.Viewport;
 import com.sea.battle.lite.MainGame;
 import com.sea.battle.lite.battleScreen.BattleScreen;
-import com.sea.battle.lite.multiplayer.MainMenuScreen;
+import com.sea.battle.lite.MainMenuScreen;
 import com.sea.battle.lite.playing_field.CELL_TYPE;
 import com.sea.battle.lite.playing_field.Cell;
 import com.sea.battle.lite.playing_field.Field;
