@@ -87,21 +87,17 @@ public class AssetManager {
         loadSoundInPriority("ship_destroy", "ship_destroy");
         loadSoundInPriority("button_click", "button_click");
 
-        // 🎵 Музыка — раскомментировано!
-        loadMusic("music_ost.mp3"); // ← должно быть раскомментировано!
+        // 🎵 Музыка
+        loadMusic("music_ost.mp3");
 
         // Шрифты
         createTtfFonts();
         loadTexture("tile.png", TILE_RU);
         loadTexture("tile_en.png", TILE_EN);
 
-        manager.finishLoading();
+        // УБИРАЕМ лишний вызов finishLoading!
+        // manager.finishLoading(); // ← УДАЛИТЬ ЭТУ СТРОКУ
         System.out.println("Assets loaded successfully");
-
-        manager.finishLoading();
-        System.out.println("Assets loaded successfully");
-
-
     }
 
 

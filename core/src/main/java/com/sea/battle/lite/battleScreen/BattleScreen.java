@@ -514,6 +514,8 @@ public class BattleScreen implements Screen {
 
         // Используем готовую текстуру из AssetManager (не создаем заново)
         Texture buttonTex = assetManager.getTexture("littel_button");
+
+
         if (buttonTex == null) {
             // Fallback: создаем простую белую текстуру
             System.out.println("littel_button texture not found in AssetManager, using fallback");

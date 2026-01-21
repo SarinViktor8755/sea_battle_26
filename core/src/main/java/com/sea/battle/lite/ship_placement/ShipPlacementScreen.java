@@ -510,8 +510,9 @@ public class ShipPlacementScreen implements Screen {
         titleLabel.setAlignment(Align.center);
         titleLabel.setFontScale(1.2f);
 
-        statusLabel = new Label("", skin, "normal");
+        statusLabel = new Label("", skin, "title");
         statusLabel.setAlignment(Align.center);
+        statusLabel.setFontScale(1.5f);
 
         errorLabel = new Label("", skin, "normal");
         errorLabel.setAlignment(Align.center);
