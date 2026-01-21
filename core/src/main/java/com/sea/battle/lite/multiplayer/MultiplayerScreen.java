@@ -172,6 +172,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     // Server config
     // Source of truth for defaults
 // Единственный источник адреса сервера (НЕ дублировать в других классах)
+    //public static volatile String SERVER_HOST = "194.87.102.229";
     public static volatile String SERVER_HOST = "127.0.0.1";
     public static volatile int SERVER_PORT = 442;
 
@@ -411,6 +412,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         });
     }
 
+
     private String generatePlayerToken() {
         String saved = Gdx.app.getPreferences("sea_battle_prefs").getString("player_token", "");
         if (saved.isEmpty()) {
@@ -618,6 +620,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             }
         }
     }
+
 
     /**
      * Read all available lines (non-blocking), parse them, update shared events.
@@ -859,6 +862,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         }
         return false;
     }
+
 
     @Override
     public void render(float delta) {

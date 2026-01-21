@@ -206,6 +206,7 @@ public final class NetworkManager {
         }
     }
 
+
     private static void handleLine(String line) {
         lastStatusMessage = line;
 
@@ -296,6 +297,7 @@ public final class NetworkManager {
             NetDebug.err("NET", "sendLine exception: " + e.getMessage(), e);
         }
     }
+
 
     private static Preferences prefs() {
         return Gdx.app.getPreferences(PREFS_NAME);

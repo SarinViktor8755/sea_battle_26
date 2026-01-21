@@ -44,7 +44,7 @@ public class AdvancedAI {
 
     // ----------------- GLOBAL (STATIC) MEMORY ACROSS MATCHES -----------------
     // Fixed-size queue + heatmap; "sliding window" over last N remembered sunk-cells.
-    private static final int GLOBAL_MEMORY_QUEUE_MAX = 160;
+    private static final int GLOBAL_MEMORY_QUEUE_MAX = 80;
     private static final ArrayDeque<Integer> GLOBAL_MEMORY_QUEUE = new ArrayDeque<>();
     private static final int[][] GLOBAL_MEMORY_HEAT = new int[10][10];
 
