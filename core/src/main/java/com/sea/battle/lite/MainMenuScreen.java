@@ -48,7 +48,7 @@ public class MainMenuScreen implements Screen, InputProcessor {
     private static final float LOGO_BASE_SCALE = 1.0f;
     // Colors
 
-final float BUTTON_TEXT_SCALE = 1.5f;
+    final float BUTTON_TEXT_SCALE = 1.5f;
     private static final float LANG_TEXT_SCALE = 1.2f;
     // Language state
     private boolean languageChanging = false;
@@ -225,13 +225,77 @@ final float BUTTON_TEXT_SCALE = 1.5f;
         SpriteBatch batch = game.getBatch();
         batch.setProjectionMatrix(game.getCamera().combined);
         batch.begin();
+
+        // Отрисовка основной кнопки SINGLE PLAYER (активная)
         drawTexturedMenuButton(batch, singlePlayerButton);
-        drawTexturedMenuButton(batch, multiPlayerButton);
         drawButtonIconAndText(batch, singlePlayerButton, singlePlayerIcon);
-        drawButtonIconAndText(batch, multiPlayerButton, multiPlayerIcon);
+
+        // Отрисовка кнопки MULTIPLAYER (неактивная)
+        drawInactiveMultiplayerButton(batch);
+
         drawMuteButton(batch);
         drawLanguageButton(batch);
         batch.end();
+    }
+
+    private void drawInactiveMultiplayerButton(SpriteBatch batch) {
+        if (multiPlayerButton == null || batch == null) return;
+
+        float x = multiPlayerButton.x + multiPlayerButton.getOffsetX();
+        float y = multiPlayerButton.y + multiPlayerButton.getOffsetY();
+        float w = multiPlayerButton.getScaledWidth();
+        float h = multiPlayerButton.getScaledHeight();
+
+        if (menuButtonBgTex == null) return;
+
+        // Серый цвет для неактивной кнопки
+        batch.setColor(0.5f, 0.5f, 0.5f, 0.7f);
+        batch.draw(menuButtonBgTex, x, y, w, h);
+        batch.setColor(Color.WHITE);
+
+        // Отрисовка иконки с серым фильтром
+        float padding = 18f;
+        float iconSize = h * 0.55f;
+        float iconX = x + padding;
+        float iconY = y + (h - iconSize) / 2f;
+
+        if (multiPlayerIcon != null) {
+            batch.setColor(0.7f, 0.7f, 0.7f, 1f);
+            batch.draw(multiPlayerIcon, iconX, iconY, iconSize, iconSize);
+        }
+
+        // Текст "В РАЗРАБОТКЕ" поверх оригинального текста
+        String originalText = (multiPlayerButton.text == null) ? "" : multiPlayerButton.text;
+        String inDevText = I18n.t("menu.in_development");
+        if (inDevText == null || inDevText.equals("menu.in_development")) {
+            inDevText = "IN DEVELOPMENT";
+        }
+
+        float oldX = font.getData().scaleX;
+        float oldY = font.getData().scaleY;
+
+        // Сначала рисуем оригинальный текст серым и полупрозрачным
+        float scale = fitScale(font, originalText, BUTTON_TEXT_SCALE, w - iconSize - padding * 2 - 10);
+        font.getData().setScale(scale);
+        layout.setText(font, originalText);
+        float textX = x + (w - layout.width) / 2f;
+        float textY = y + (h + layout.height) / 2f;
+
+        font.setColor(0.3f, 0.3f, 0.3f, 0.5f);
+        font.draw(batch, originalText, textX, textY);
+
+        // Затем поверх рисуем текст "В РАЗРАБОТКЕ" красным цветом
+        float devScale = scale * 0.7f;
+        font.getData().setScale(devScale);
+        layout.setText(font, inDevText);
+        float devTextX = x + (w - layout.width) / 2f;
+        float devTextY = y + (h + layout.height) / 2f + 20f;
+
+        font.setColor(Color.RED);
+        font.draw(batch, inDevText, devTextX, devTextY);
+
+        font.getData().setScale(oldX, oldY);
+        font.setColor(Color.WHITE);
     }
 
     private void drawTexturedMenuButton(SpriteBatch batch, SimpleButton button) {
@@ -373,30 +437,38 @@ final float BUTTON_TEXT_SCALE = 1.5f;
         if (pointer > 0) return false;
         Vector3 v = getTouchInVirtualCoords(screenX, screenY);
         if (v.x < 0 || v.y < 0 || v.x > MainGame.VIRTUAL_WIDTH || v.y > MainGame.VIRTUAL_HEIGHT) return false;
+
         if (singlePlayerButton.contains(v.x, v.y)) {
             singlePlayerButton.isPressed = true;
             singlePlayerButton.isHovered = true;
             SoundManager.playButtonClick();
             return true;
         }
+
+        /*
+        // ЗАКОММЕНТИРОВАНО: Кнопка мультиплеера временно неактивна
         if (multiPlayerButton.contains(v.x, v.y)) {
             multiPlayerButton.isPressed = true;
             multiPlayerButton.isHovered = true;
             SoundManager.playButtonClick();
             return true;
         }
+        */
+
         if (muteSoundButton.contains(v.x, v.y)) {
             muteSoundButton.isPressed = true;
             muteSoundButton.isHovered = true;
             SoundManager.playButtonClick();
             return true;
         }
+
         if (languageButton.contains(v.x, v.y)) {
             languageButton.isPressed = true;
             languageButton.isHovered = true;
             SoundManager.playButtonClick();
             return true;
         }
+
         return false;
     }
 
@@ -404,40 +476,51 @@ final float BUTTON_TEXT_SCALE = 1.5f;
     public boolean touchUp(int screenX, int screenY, int pointer, int button) {
         if (pointer > 0) return false;
         boolean sp = singlePlayerButton.isPressed;
-        boolean mp = multiPlayerButton.isPressed;
+        // boolean mp = multiPlayerButton.isPressed; // ЗАКОММЕНТИРОВАНО
         boolean mu = muteSoundButton.isPressed;
         boolean la = languageButton.isPressed;
+
         singlePlayerButton.isPressed = false;
-        multiPlayerButton.isPressed = false;
+        // multiPlayerButton.isPressed = false; // ЗАКОММЕНТИРОВАНО
         muteSoundButton.isPressed = false;
         languageButton.isPressed = false;
+
         Vector3 v = getTouchInVirtualCoords(screenX, screenY);
         boolean inside = !(v.x < 0 || v.y < 0 || v.x > MainGame.VIRTUAL_WIDTH || v.y > MainGame.VIRTUAL_HEIGHT);
+
         if (!inside) {
             singlePlayerButton.isHovered = false;
-            multiPlayerButton.isHovered = false;
+            // multiPlayerButton.isHovered = false; // ЗАКОММЕНТИРОВАНО
             muteSoundButton.isHovered = false;
             languageButton.isHovered = false;
             return false;
         }
+
         if (sp && singlePlayerButton.contains(v.x, v.y)) {
             game.setScreenWithTransition(new ShipPlacementScreen(game));
             return true;
         }
+
+        /*
+        // ЗАКОММЕНТИРОВАНО: Кнопка мультиплеера временно неактивна
         if (mp && multiPlayerButton.contains(v.x, v.y)) {
             game.setScreenWithTransition(new MultiplayerScreen(game));
             return true;
         }
+        */
+
         if (mu && muteSoundButton.contains(v.x, v.y)) {
             SoundManager.toggleMute();
             return true;
         }
+
         if (la && languageButton.contains(v.x, v.y)) {
             toggleLanguage();
             return true;
         }
+
         singlePlayerButton.isHovered = false;
-        multiPlayerButton.isHovered = false;
+        // multiPlayerButton.isHovered = false; // ЗАКОММЕНТИРОВАНО
         muteSoundButton.isHovered = false;
         languageButton.isHovered = false;
         return false;
@@ -452,7 +535,7 @@ final float BUTTON_TEXT_SCALE = 1.5f;
     public boolean touchDragged(int screenX, int screenY, int pointer) {
         Vector3 v = getTouchInVirtualCoords(screenX, screenY);
         if (singlePlayerButton.isPressed) singlePlayerButton.isHovered = singlePlayerButton.contains(v.x, v.y);
-        if (multiPlayerButton.isPressed) multiPlayerButton.isHovered = multiPlayerButton.contains(v.x, v.y);
+        // if (multiPlayerButton.isPressed) multiPlayerButton.isHovered = multiPlayerButton.contains(v.x, v.y); // ЗАКОММЕНТИРОВАНО
         if (muteSoundButton.isPressed) muteSoundButton.isHovered = muteSoundButton.contains(v.x, v.y);
         if (languageButton.isPressed) languageButton.isHovered = languageButton.contains(v.x, v.y);
         return false;
@@ -463,16 +546,18 @@ final float BUTTON_TEXT_SCALE = 1.5f;
         if (Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.Desktop) {
             Vector3 v = getTouchInVirtualCoords(screenX, screenY);
             boolean wasSP = singlePlayerButton.isHovered;
-            boolean wasMP = multiPlayerButton.isHovered;
+            // boolean wasMP = multiPlayerButton.isHovered; // ЗАКОММЕНТИРОВАНО
             boolean wasMU = muteSoundButton.isHovered;
             boolean wasLA = languageButton.isHovered;
+
             singlePlayerButton.isHovered = singlePlayerButton.contains(v.x, v.y);
-            multiPlayerButton.isHovered = multiPlayerButton.contains(v.x, v.y);
+            // multiPlayerButton.isHovered = multiPlayerButton.contains(v.x, v.y); // ЗАКОММЕНТИРОВАНО
             muteSoundButton.isHovered = muteSoundButton.contains(v.x, v.y);
             languageButton.isHovered = languageButton.contains(v.x, v.y);
+
             long now = TimeUtils.millis();
             if ((singlePlayerButton.isHovered && !wasSP) ||
-                (multiPlayerButton.isHovered && !wasMP) ||
+                // (multiPlayerButton.isHovered && !wasMP) || // ЗАКОММЕНТИРОВАНО
                 (muteSoundButton.isHovered && !wasMU) ||
                 (languageButton.isHovered && !wasLA)) {
                 if (now - lastHoverSoundTime > 200) {
