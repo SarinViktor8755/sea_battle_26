@@ -60,7 +60,7 @@ configure(subprojects - project(':android')) {
 
 subprojects {
   version = "$projectVersion"
-  ext.appName = 'see battle'
+  ext.appName = 'Sea Battle: Arena'
   repositories {
     // Китайские зеркала в первую очередь (самые быстрые)
     maven { url 'https://maven.aliyun.com/repository/public' }
@@ -103,7 +103,7 @@ subprojects {
   }
 }
 
-eclipse.project.name = 'see battle' + '-parent'
+eclipse.project.name = 'Sea Battle: Arena' + '-parent'
 
 // Дополнительная настройка для оффлайн-режима
 tasks.withType(JavaCompile).configureEach {
