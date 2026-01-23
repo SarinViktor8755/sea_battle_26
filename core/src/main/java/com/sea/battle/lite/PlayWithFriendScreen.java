@@ -14,10 +14,12 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Base64Coder;
 import com.badlogic.gdx.utils.viewport.Viewport;
+import com.sea.battle.lite.multiplayer.InvitationPopup;
 import com.sea.battle.lite.multiplayer.MultiplayerScreen;
 import com.sea.battle.lite.multiplayer.MultiplayerShipPlacementScreen;
 import com.sea.battle.lite.service.AssetManager;
 import com.sea.battle.lite.service.I18n;
+import com.sea.battle.lite.service.RendererPool;
 import com.sea.battle.lite.service.SimpleButton;
 
 public class PlayWithFriendScreen implements Screen, InputProcessor {
@@ -46,7 +48,7 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
     private final BitmapFont font;
     private final GlyphLayout glyph = new GlyphLayout();
 
-    private final ShapeRenderer shapes = new ShapeRenderer();
+    private ShapeRenderer shapes; // НЕ final, потому что может быть переинициализирован
     private final Vector3 touch = new Vector3();
 
     private final Texture bgTex;
@@ -81,6 +83,9 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
     // Status line above connect button
     private float statusY;
 
+    // Флаг для отслеживания инициализации
+    private boolean initialized = false;
+
     public PlayWithFriendScreen(MainGame game) {
         this.game = game;
         this.viewport = game.getViewport();
@@ -100,6 +105,15 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
         // Create room (server returns: 104|XXXXXX)
         MultiplayerScreen.sendCommand("12");
+
+        // Не инициализируем shapes здесь, потому что RendererPool может быть еще не готов
+        // shapes будет инициализирован в show()
+    }
+
+    private void ensureShapesInitialized() {
+        if (shapes == null) {
+            shapes = RendererPool.getShapeRendererSafe();
+        }
     }
 
     private boolean isRu() {
@@ -162,13 +176,21 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         hadConnected = (st != null && "CONNECTED".equals(st.name()));
         returningToMp = false;
 
+        // Гарантируем инициализацию shapes
+        ensureShapesInitialized();
+
         if (Gdx.app.getType() == Application.ApplicationType.Android) {
             Gdx.input.setOnscreenKeyboardVisible(true);
         }
+
+        initialized = true;
     }
 
     @Override
     public void render(float delta) {
+        // Гарантируем инициализацию shapes перед использованием
+        ensureShapesInitialized();
+
         pollNetwork();
         checkConnectionLostAndReturn();
         if (returningToMp) return;
@@ -181,12 +203,20 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         connectBtn.update(delta);
         backBtn.update(delta);
 
+        // Обновляем окно приглашения
+        InvitationPopup popup = InvitationPopup.getInstance(game);
+        popup.update(delta);
+
         Gdx.gl.glClearColor(0.05f, 0.05f, 0.10f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
 
         viewport.apply();
         game.getBatch().setProjectionMatrix(game.getCamera().combined);
-        shapes.setProjectionMatrix(game.getCamera().combined);
+
+        // Безопасная установка проекционной матрицы
+        if (shapes != null) {
+            shapes.setProjectionMatrix(game.getCamera().combined);
+        }
 
         game.getBatch().begin();
 
@@ -224,25 +254,33 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
         game.getBatch().end();
 
-        // Boxes
-        shapes.begin(ShapeRenderer.ShapeType.Filled);
-        for (int i = 0; i < CODE_LEN; i++) {
-            float x = boxStartX + i * (boxW + boxGap);
-            shapes.setColor(i == cursor ? BOX_BLUE_ACTIVE : BOX_BLUE);
-            shapes.rect(x, boxY, boxW, boxH);
-        }
-        shapes.end();
+        // Boxes - только если shapes инициализирован
+        if (shapes != null) {
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
+            for (int i = 0; i < CODE_LEN; i++) {
+                float x = boxStartX + i * (boxW + boxGap);
+                shapes.setColor(i == cursor ? BOX_BLUE_ACTIVE : BOX_BLUE);
+                shapes.rect(x, boxY, boxW, boxH);
+            }
+            shapes.end();
 
-        shapes.begin(ShapeRenderer.ShapeType.Line);
-        shapes.setColor(BOX_BORDER);
-        for (int i = 0; i < CODE_LEN; i++) {
-            float x = boxStartX + i * (boxW + boxGap);
-            shapes.rect(x, boxY, boxW, boxH);
+            shapes.begin(ShapeRenderer.ShapeType.Line);
+            shapes.setColor(BOX_BORDER);
+            for (int i = 0; i < CODE_LEN; i++) {
+                float x = boxStartX + i * (boxW + boxGap);
+                shapes.rect(x, boxY, boxW, boxH);
+            }
+            shapes.end();
         }
-        shapes.end();
 
         game.getBatch().begin();
         drawDigits();
+
+        // Рендерим окно приглашения поверх всего (если видимо)
+        if (popup.isVisible()) {
+            popup.render(game.getBatch());
+        }
+
         game.getBatch().end();
     }
 
@@ -257,6 +295,7 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
             this.color = color;
             this.isError = isError;
         }
+
     }
 
     private StatusLine resolveStatusLine() {
@@ -685,6 +724,14 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
     @Override
     public void dispose() {
-        shapes.dispose();
+        // НЕ очищаем shapes здесь, очищаем только в RendererPool.dispose()
+        // Просто устанавливаем в null
+        shapes = null;
+        initialized = false;
+
+        // Убедимся, что клавиатура скрыта
+        if (Gdx.app.getType() == Application.ApplicationType.Android) {
+            Gdx.input.setOnscreenKeyboardVisible(false);
+        }
     }
 }

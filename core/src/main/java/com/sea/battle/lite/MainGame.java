@@ -10,6 +10,7 @@ import com.badlogic.gdx.utils.viewport.Viewport;
 import com.sea.battle.lite.service.AshParticleSystem;
 import com.sea.battle.lite.service.AssetManager;
 import com.sea.battle.lite.service.I18n;
+import com.sea.battle.lite.service.RendererPool;
 import com.sea.battle.lite.service.SoundManager;
 import com.sea.battle.lite.service.NetworkManager;
 
@@ -116,6 +117,10 @@ public class MainGame extends Game {
                 batch.dispose();
                 batch = null;
             }
+
+            // 7. Очищаем общий ShapeRenderer
+            System.out.println("Disposing shared renderers...");
+            RendererPool.dispose();
 
             System.out.println("Cleanup completed successfully!");
 

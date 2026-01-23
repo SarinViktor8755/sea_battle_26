@@ -26,7 +26,7 @@ public final class NetCmd {
     public static final int S_SEARCHING   = 101; // optional: still searching
     public static final int S_MATCH_FOUND = 103; // 103|matchId|b64(opponentName)|placeSeconds
     public static final int S_ROOM_ID     = 104; // 104|roomId
-
+    public static final int S_INVIDE     = 301; // 104|INVIDE
     public static String c(int code, String... parts) {
         StringBuilder sb = new StringBuilder();
         sb.append(code);

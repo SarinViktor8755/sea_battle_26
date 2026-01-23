@@ -17,10 +17,12 @@ import com.badlogic.gdx.math.Interpolation;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.TimeUtils;
+import com.sea.battle.lite.multiplayer.InvitationPopup;
 import com.sea.battle.lite.multiplayer.MultiplayerScreen;
 import com.sea.battle.lite.service.AshParticleSystem;
 import com.sea.battle.lite.service.AssetManager;
 import com.sea.battle.lite.service.I18n;
+import com.sea.battle.lite.service.RendererPool;
 import com.sea.battle.lite.service.SimpleButton;
 import com.sea.battle.lite.service.SoundManager;
 import com.sea.battle.lite.ship_placement.ShipPlacementScreen;
@@ -28,7 +30,7 @@ import com.sea.battle.lite.ship_placement.ShipPlacementScreen;
 public class MainMenuScreen implements Screen, InputProcessor {
     private final MainGame game;
     private final GlyphLayout layout = new GlyphLayout();
-    private ShapeRenderer shapeRenderer; // <-- ИНИЦИАЛИЗИРУЕМ В show()
+    private ShapeRenderer shapeRenderer;
     private BitmapFont font;
     private Texture menuButtonBgTex;
     private long lastHoverSoundTime;
@@ -62,10 +64,18 @@ public class MainMenuScreen implements Screen, InputProcessor {
         menuButtonBgTex = assets.getTexture(AssetManager.MENU_BUTTON_BG);
         muteIcon = assets.getTexture(AssetManager.MUTE);
         unmuteIcon = assets.getTexture(AssetManager.UNMUTE);
+
+        // Инициализируем ShapeRenderer из пула
+        this.shapeRenderer = RendererPool.getShapeRendererSafe();
+
         createButtons();
         updateButtonTexts(); // Обновляем тексты сразу
-        // ShaderProgram.pedantic = false;
-        // flagShader = null; // инициализируем позже, если нужно
+    }
+
+    private void ensureShapesInitialized() {
+        if (shapeRenderer == null) {
+            shapeRenderer = RendererPool.getShapeRendererSafe();
+        }
     }
 
     private void createButtons() {
@@ -135,10 +145,8 @@ public class MainMenuScreen implements Screen, InputProcessor {
 
     @Override
     public void show() {
-        // 💥 КРИТИЧЕСКИ ВАЖНО: ИНИЦИАЛИЗИРУЕМ ShapeRenderer ЗДЕСЬ
-        if (shapeRenderer == null) {
-            shapeRenderer = new ShapeRenderer();
-        }
+        // Убедимся, что shapeRenderer существует
+        ensureShapesInitialized();
 
         Gdx.input.setInputProcessor(this);
         SoundManager.playBackgroundMusic();
@@ -165,6 +173,10 @@ public class MainMenuScreen implements Screen, InputProcessor {
         muteSoundButton.update(delta);
         languageButton.update(delta);
 
+        // Обновляем окно приглашения
+        InvitationPopup popup = InvitationPopup.getInstance(game);
+        popup.update(delta);
+
         Gdx.gl.glClearColor(0.05f, 0.05f, 0.1f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
         game.getViewport().apply();
@@ -179,6 +191,12 @@ public class MainMenuScreen implements Screen, InputProcessor {
 
         AshParticleSystem.render(batch);
         drawTitle(batch, delta);
+
+        // Рендерим окно приглашения поверх всего (если видимо)
+        if (popup.isVisible()) {
+            popup.render(batch);
+        }
+
         batch.end();
 
         drawButtons();
@@ -212,15 +230,26 @@ public class MainMenuScreen implements Screen, InputProcessor {
     }
 
     private void drawButtons() {
-        shapeRenderer.setProjectionMatrix(game.getCamera().combined);
+        // Гарантируем инициализацию
+        ensureShapesInitialized();
+
+        if (shapeRenderer != null) {
+            shapeRenderer.setProjectionMatrix(game.getCamera().combined);
+        }
+
         Color muteBg = SoundManager.isMuted()
             ? new Color(0.7f, 0.2f, 0.2f, 0.9f)
             : new Color(0.2f, 0.6f, 0.2f, 0.9f);
-        drawEnhancedSquareButton(muteSoundButton, muteBg);
+
         Color langBg = "ru".equalsIgnoreCase(I18n.lang())
             ? new Color(0.45f, 0.25f, 0.75f, 0.9f)
             : new Color(0.2f, 0.45f, 0.85f, 0.9f);
-        drawEnhancedSquareButton(languageButton, langBg);
+
+        // Рисуем квадратные кнопки только если shapeRenderer инициализирован
+        if (shapeRenderer != null) {
+            drawEnhancedSquareButton(muteSoundButton, muteBg);
+            drawEnhancedSquareButton(languageButton, langBg);
+        }
 
         SpriteBatch batch = game.getBatch();
         batch.setProjectionMatrix(game.getCamera().combined);
@@ -230,72 +259,13 @@ public class MainMenuScreen implements Screen, InputProcessor {
         drawTexturedMenuButton(batch, singlePlayerButton);
         drawButtonIconAndText(batch, singlePlayerButton, singlePlayerIcon);
 
-        // Отрисовка кнопки MULTIPLAYER (неактивная)
-        drawInactiveMultiplayerButton(batch);
+        // Отрисовка кнопки MULTIPLAYER (ТЕПЕРЬ АКТИВНАЯ)
+        drawTexturedMenuButton(batch, multiPlayerButton);
+        drawButtonIconAndText(batch, multiPlayerButton, multiPlayerIcon);
 
         drawMuteButton(batch);
         drawLanguageButton(batch);
         batch.end();
-    }
-
-    private void drawInactiveMultiplayerButton(SpriteBatch batch) {
-        if (multiPlayerButton == null || batch == null) return;
-
-        float x = multiPlayerButton.x + multiPlayerButton.getOffsetX();
-        float y = multiPlayerButton.y + multiPlayerButton.getOffsetY();
-        float w = multiPlayerButton.getScaledWidth();
-        float h = multiPlayerButton.getScaledHeight();
-
-        if (menuButtonBgTex == null) return;
-
-        // Серый цвет для неактивной кнопки
-        batch.setColor(0.5f, 0.5f, 0.5f, 0.7f);
-        batch.draw(menuButtonBgTex, x, y, w, h);
-        batch.setColor(Color.WHITE);
-
-        // Отрисовка иконки с серым фильтром
-        float padding = 18f;
-        float iconSize = h * 0.55f;
-        float iconX = x + padding;
-        float iconY = y + (h - iconSize) / 2f;
-
-        if (multiPlayerIcon != null) {
-            batch.setColor(0.7f, 0.7f, 0.7f, 1f);
-            batch.draw(multiPlayerIcon, iconX, iconY, iconSize, iconSize);
-        }
-
-        // Текст "В РАЗРАБОТКЕ" поверх оригинального текста
-        String originalText = (multiPlayerButton.text == null) ? "" : multiPlayerButton.text;
-        String inDevText = I18n.t("menu.in_development");
-        if (inDevText == null || inDevText.equals("menu.in_development")) {
-            inDevText = "IN DEVELOPMENT";
-        }
-
-        float oldX = font.getData().scaleX;
-        float oldY = font.getData().scaleY;
-
-        // Сначала рисуем оригинальный текст серым и полупрозрачным
-        float scale = fitScale(font, originalText, BUTTON_TEXT_SCALE, w - iconSize - padding * 2 - 10);
-        font.getData().setScale(scale);
-        layout.setText(font, originalText);
-        float textX = x + (w - layout.width) / 2f;
-        float textY = y + (h + layout.height) / 2f;
-
-        font.setColor(0.3f, 0.3f, 0.3f, 0.5f);
-        font.draw(batch, originalText, textX, textY);
-
-        // Затем поверх рисуем текст "В РАЗРАБОТКЕ" красным цветом
-        float devScale = scale * 0.7f;
-        font.getData().setScale(devScale);
-        layout.setText(font, inDevText);
-        float devTextX = x + (w - layout.width) / 2f;
-        float devTextY = y + (h + layout.height) / 2f + 20f;
-
-        font.setColor(Color.RED);
-        font.draw(batch, inDevText, devTextX, devTextY);
-
-        font.getData().setScale(oldX, oldY);
-        font.setColor(Color.WHITE);
     }
 
     private void drawTexturedMenuButton(SpriteBatch batch, SimpleButton button) {
@@ -314,6 +284,8 @@ public class MainMenuScreen implements Screen, InputProcessor {
     }
 
     private void drawEnhancedSquareButton(SimpleButton button, Color baseColor) {
+        if (shapeRenderer == null || button == null) return;
+
         float x = button.x + button.getOffsetX();
         float y = button.y + button.getOffsetY();
         float w = button.getScaledWidth();
@@ -445,15 +417,13 @@ public class MainMenuScreen implements Screen, InputProcessor {
             return true;
         }
 
-        /*
-        // ЗАКОММЕНТИРОВАНО: Кнопка мультиплеера временно неактивна
+        // ТЕПЕРЬ АКТИВНА: Кнопка мультиплеера
         if (multiPlayerButton.contains(v.x, v.y)) {
             multiPlayerButton.isPressed = true;
             multiPlayerButton.isHovered = true;
             SoundManager.playButtonClick();
             return true;
         }
-        */
 
         if (muteSoundButton.contains(v.x, v.y)) {
             muteSoundButton.isPressed = true;
@@ -476,12 +446,12 @@ public class MainMenuScreen implements Screen, InputProcessor {
     public boolean touchUp(int screenX, int screenY, int pointer, int button) {
         if (pointer > 0) return false;
         boolean sp = singlePlayerButton.isPressed;
-        // boolean mp = multiPlayerButton.isPressed; // ЗАКОММЕНТИРОВАНО
+        boolean mp = multiPlayerButton.isPressed; // ТЕПЕРЬ АКТИВНА
         boolean mu = muteSoundButton.isPressed;
         boolean la = languageButton.isPressed;
 
         singlePlayerButton.isPressed = false;
-        // multiPlayerButton.isPressed = false; // ЗАКОММЕНТИРОВАНО
+        multiPlayerButton.isPressed = false; // ТЕПЕРЬ АКТИВНА
         muteSoundButton.isPressed = false;
         languageButton.isPressed = false;
 
@@ -490,7 +460,7 @@ public class MainMenuScreen implements Screen, InputProcessor {
 
         if (!inside) {
             singlePlayerButton.isHovered = false;
-            // multiPlayerButton.isHovered = false; // ЗАКОММЕНТИРОВАНО
+            multiPlayerButton.isHovered = false; // ТЕПЕРЬ АКТИВНА
             muteSoundButton.isHovered = false;
             languageButton.isHovered = false;
             return false;
@@ -501,13 +471,11 @@ public class MainMenuScreen implements Screen, InputProcessor {
             return true;
         }
 
-        /*
-        // ЗАКОММЕНТИРОВАНО: Кнопка мультиплеера временно неактивна
+        // ТЕПЕРЬ АКТИВНА: Кнопка мультиплеера
         if (mp && multiPlayerButton.contains(v.x, v.y)) {
             game.setScreenWithTransition(new MultiplayerScreen(game));
             return true;
         }
-        */
 
         if (mu && muteSoundButton.contains(v.x, v.y)) {
             SoundManager.toggleMute();
@@ -520,7 +488,7 @@ public class MainMenuScreen implements Screen, InputProcessor {
         }
 
         singlePlayerButton.isHovered = false;
-        // multiPlayerButton.isHovered = false; // ЗАКОММЕНТИРОВАНО
+        multiPlayerButton.isHovered = false; // ТЕПЕРЬ АКТИВНА
         muteSoundButton.isHovered = false;
         languageButton.isHovered = false;
         return false;
@@ -535,7 +503,7 @@ public class MainMenuScreen implements Screen, InputProcessor {
     public boolean touchDragged(int screenX, int screenY, int pointer) {
         Vector3 v = getTouchInVirtualCoords(screenX, screenY);
         if (singlePlayerButton.isPressed) singlePlayerButton.isHovered = singlePlayerButton.contains(v.x, v.y);
-        // if (multiPlayerButton.isPressed) multiPlayerButton.isHovered = multiPlayerButton.contains(v.x, v.y); // ЗАКОММЕНТИРОВАНО
+        if (multiPlayerButton.isPressed) multiPlayerButton.isHovered = multiPlayerButton.contains(v.x, v.y); // ТЕПЕРЬ АКТИВНА
         if (muteSoundButton.isPressed) muteSoundButton.isHovered = muteSoundButton.contains(v.x, v.y);
         if (languageButton.isPressed) languageButton.isHovered = languageButton.contains(v.x, v.y);
         return false;
@@ -546,18 +514,18 @@ public class MainMenuScreen implements Screen, InputProcessor {
         if (Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.Desktop) {
             Vector3 v = getTouchInVirtualCoords(screenX, screenY);
             boolean wasSP = singlePlayerButton.isHovered;
-            // boolean wasMP = multiPlayerButton.isHovered; // ЗАКОММЕНТИРОВАНО
+            boolean wasMP = multiPlayerButton.isHovered; // ТЕПЕРЬ АКТИВНА
             boolean wasMU = muteSoundButton.isHovered;
             boolean wasLA = languageButton.isHovered;
 
             singlePlayerButton.isHovered = singlePlayerButton.contains(v.x, v.y);
-            // multiPlayerButton.isHovered = multiPlayerButton.contains(v.x, v.y); // ЗАКОММЕНТИРОВАНО
+            multiPlayerButton.isHovered = multiPlayerButton.contains(v.x, v.y); // ТЕПЕРЬ АКТИВНА
             muteSoundButton.isHovered = muteSoundButton.contains(v.x, v.y);
             languageButton.isHovered = languageButton.contains(v.x, v.y);
 
             long now = TimeUtils.millis();
             if ((singlePlayerButton.isHovered && !wasSP) ||
-                // (multiPlayerButton.isHovered && !wasMP) || // ЗАКОММЕНТИРОВАНО
+                (multiPlayerButton.isHovered && !wasMP) || // ТЕПЕРЬ АКТИВНА
                 (muteSoundButton.isHovered && !wasMU) ||
                 (languageButton.isHovered && !wasLA)) {
                 if (now - lastHoverSoundTime > 200) {
@@ -589,10 +557,9 @@ public class MainMenuScreen implements Screen, InputProcessor {
 
     @Override
     public void dispose() {
-        if (shapeRenderer != null) {
-            shapeRenderer.dispose();
-            shapeRenderer = null;
-        }
+        // НЕ очищаем shapeRenderer здесь, только устанавливаем в null
+        shapeRenderer = null;
+
         if (Gdx.input.getInputProcessor() == this) {
             Gdx.input.setInputProcessor(null);
         }

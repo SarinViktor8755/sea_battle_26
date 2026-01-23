@@ -4,359 +4,312 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Vector3;
-
+import com.badlogic.gdx.utils.viewport.Viewport;
 import com.sea.battle.lite.MainGame;
-import com.sea.battle.lite.service.AshParticleSystem;
 import com.sea.battle.lite.service.AssetManager;
 import com.sea.battle.lite.service.I18n;
-import com.sea.battle.lite.service.NetCmd;
+import com.sea.battle.lite.service.PreferencesManager;
 import com.sea.battle.lite.service.SimpleButton;
 import com.sea.battle.lite.service.SoundManager;
 
 public class SearchingOpponentScreen implements Screen, InputProcessor {
 
     private final MainGame game;
-
     private final SpriteBatch batch;
-    private final ShapeRenderer shapeRenderer;
-    private final BitmapFont font;
-    private final BitmapFont titleFont;
+    private final Viewport viewport;
 
-    private SimpleButton networkIndicator;
+    private Texture backgroundTexture;
+    private Texture buttonTexture;
+    private BitmapFont titleFont;
+    private BitmapFont normalFont;
+    private final GlyphLayout glyph = new GlyphLayout();
+
     private SimpleButton cancelButton;
 
-    private Texture connectedIcon;
-    private Texture connectingIcon;
-    private Texture disconnectedIcon;
-
-    private final GlyphLayout glyphLayout = new GlyphLayout();
-    private float connectionTimer = 0f;
-    private String lastLang = "";
+    private String title;
+    private String playerName;
+    private float searchTimer = 0f;
 
     public SearchingOpponentScreen(MainGame game) {
         this.game = game;
-
         this.batch = game.getBatch();
-        this.shapeRenderer = new ShapeRenderer();
+        this.viewport = game.getViewport();
 
         AssetManager assets = game.getAssetManager();
-        this.font = assets.getFont("normal");
+        this.backgroundTexture = assets.getTexture(AssetManager.BACKGROUND);
+        this.buttonTexture = assets.getTexture(AssetManager.MENU_BUTTON_BG);
         this.titleFont = assets.getFont("title");
+        this.normalFont = assets.getFont("normal");
 
-        this.connectedIcon = assets.getTexture(AssetManager.CONNECT);
-        this.disconnectedIcon = assets.getTexture(AssetManager.MUTE);
-        this.connectingIcon = assets.getTexture(AssetManager.WATER);
+        this.title = I18n.t("mp.searching_title");
+        this.playerName = PreferencesManager.getPlayerName();
+        if (this.playerName == null || this.playerName.trim().isEmpty()) {
+            this.playerName = "Player";
+        }
 
-        createButtons();
-    }
-
-    private void createButtons() {
-        float buttonWidth = MainGame.VIRTUAL_WIDTH * 0.85f;
-        float buttonHeight = 70;
-
-        float indicatorSize = 80;
-        float margin = 50;
-        networkIndicator = new SimpleButton(
-            MainGame.VIRTUAL_WIDTH - indicatorSize - margin,
-            MainGame.VIRTUAL_HEIGHT - indicatorSize - margin,
-            indicatorSize, indicatorSize, ""
-        );
-
-        cancelButton = new SimpleButton(
-            MainGame.VIRTUAL_WIDTH / 2f - buttonWidth / 2f,
-            80,
-            buttonWidth, buttonHeight,
+        // Создаем кнопку отмены
+        float buttonWidth = 300f;
+        float buttonHeight = 80f;
+        this.cancelButton = new SimpleButton(
+            (MainGame.VIRTUAL_WIDTH - buttonWidth) / 2f,
+            120f,
+            buttonWidth,
+            buttonHeight,
             I18n.t("mp.btn.cancel_search")
         );
+
+        // Сбрасываем таймер
+        searchTimer = 0f;
     }
 
     private void updateLocalizedTexts() {
-        if (cancelButton != null) cancelButton.text = I18n.t("mp.btn.cancel_search");
+        this.title = I18n.t("mp.searching_title");
+        if (cancelButton != null) {
+            cancelButton.text = I18n.t("mp.btn.cancel_search");
+        }
+    }
+
+    private String getConnectingDots() {
+        int dotCount = ((int) (searchTimer * 2)) % 4;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < dotCount; i++) sb.append('.');
+        return sb.toString();
+    }
+
+    private void checkForFoundMatch() {
+        MultiplayerScreen.PendingMatch match = MultiplayerScreen.consumePendingMatch();
+        if (match != null) {
+            // Переходим к экрану расстановки кораблей
+            game.setScreenWithTransition(new MultiplayerShipPlacementScreen(
+                game, match.matchId, match.opponentName, match.placeSeconds
+            ));
+        }
+    }
+
+    private void checkConnectionState() {
+        MultiplayerScreen.ConnectionState state = MultiplayerScreen.getSharedConnectionState();
+        if (state != MultiplayerScreen.ConnectionState.CONNECTED) {
+            // Если соединение потеряно, возвращаемся на экран мультиплеера
+            game.setScreenWithTransition(new MultiplayerScreen(game));
+        }
+    }
+
+    private void drawConnectionIndicator(SpriteBatch batch) {
+        MultiplayerScreen.ConnectionState state = MultiplayerScreen.getSharedConnectionState();
+        String status;
+        Color color;
+
+        switch (state) {
+            case CONNECTED:
+                status = I18n.t("mp.conn.connected");
+                color = Color.GREEN;
+                break;
+            case CONNECTING:
+                status = I18n.t("mp.conn.connecting");
+                color = Color.YELLOW;
+                break;
+            case RECONNECTING:
+                status = I18n.t("mp.conn.reconnecting");
+                color = Color.ORANGE;
+                break;
+            case ERROR:
+                status = I18n.t("mp.conn.error");
+                color = Color.RED;
+                break;
+            default:
+                status = I18n.t("mp.conn.disconnected");
+                color = Color.GRAY;
+                break;
+        }
+
+        normalFont.setColor(color);
+        glyph.setText(normalFont, status);
+        normalFont.draw(batch, status,
+            (MainGame.VIRTUAL_WIDTH - glyph.width) / 2f,
+            MainGame.VIRTUAL_HEIGHT - 300f);
+        normalFont.setColor(Color.WHITE);
+    }
+
+    private void drawButton(SpriteBatch batch, SimpleButton button, Color baseColor) {
+        if (button == null || buttonTexture == null) return;
+
+        float x = button.x + button.getOffsetX();
+        float y = button.y + button.getOffsetY();
+        float w = button.getScaledWidth();
+        float h = button.getScaledHeight();
+
+        float alpha;
+        Color color = baseColor.cpy();
+
+        if (button.isPressed) {
+            alpha = 0.8f;
+            color.mul(0.8f, 0.8f, 0.8f, 1f);
+        } else if (button.isHovered) {
+            alpha = 1.0f;
+            color.mul(1.1f, 1.1f, 1.1f, 1f);
+        } else {
+            alpha = 0.95f;
+        }
+
+        batch.setColor(color.r, color.g, color.b, alpha);
+        batch.draw(buttonTexture, x, y, w, h);
+        batch.setColor(Color.WHITE);
+
+        // Текст кнопки
+        float oldScaleX = normalFont.getData().scaleX;
+        float oldScaleY = normalFont.getData().scaleY;
+        normalFont.getData().setScale(1.2f);
+
+        glyph.setText(normalFont, button.text);
+        float maxWidth = w - 40f;
+        if (glyph.width > maxWidth && glyph.width > 0.001f) {
+            float scale = 1.2f * (maxWidth / glyph.width);
+            normalFont.getData().setScale(scale);
+            glyph.setText(normalFont, button.text);
+        }
+
+        float textX = x + (w - glyph.width) / 2f;
+        float textY = y + (h + glyph.height) / 2f;
+
+        normalFont.setColor(0f, 0f, 0f, 0.35f);
+        normalFont.draw(batch, button.text, textX + 2f, textY - 2f);
+
+        normalFont.setColor(Color.WHITE);
+        normalFont.draw(batch, button.text, textX, textY);
+
+        normalFont.getData().setScale(oldScaleX, oldScaleY);
     }
 
     @Override
     public void show() {
         Gdx.input.setInputProcessor(this);
-        SoundManager.playBackgroundMusic();
 
-        lastLang = I18n.lang();
+        // Сбрасываем таймер при каждом показе экрана
+        searchTimer = 0f;
+
+        // Обновляем локализованные тексты
         updateLocalizedTexts();
+
+        // Если окно приглашения видимо, восстанавливаем его InputProcessor
+        InvitationPopup popup = InvitationPopup.getInstance(game);
+        if (popup.isVisible()) {
+            Gdx.input.setInputProcessor(popup);
+        }
     }
 
     @Override
     public void render(float delta) {
-        // If match found - go to placement screen
-        MultiplayerScreen.PendingMatch match = MultiplayerScreen.consumePendingMatch();
-        if (match != null) {
-            game.setScreen(new MultiplayerShipPlacementScreen(game, match.matchId, match.opponentName, match.placeSeconds));
-            return;
-        }
+        // Обновляем окно приглашения
+        InvitationPopup popup = InvitationPopup.getInstance(game);
+        popup.update(delta);
 
-        if (!I18n.lang().equals(lastLang)) {
-            lastLang = I18n.lang();
-            updateLocalizedTexts();
-        }
+        // Обновляем анимацию кнопки отмены
+        cancelButton.update(delta);
 
-        connectionTimer += delta;
+        // Обновляем таймер поиска
+        searchTimer += delta;
 
+        // Проверяем, не пришло ли сообщение о найденном противнике
+        checkForFoundMatch();
+
+        // Проверяем состояние подключения
+        checkConnectionState();
+
+        Gdx.gl.glClearColor(0.05f, 0.05f, 0.10f, 1f);
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+
+        viewport.apply();
         batch.setProjectionMatrix(game.getCamera().combined);
-        batch.begin();
-
-        Texture background = game.getAssetManager().getTexture(AssetManager.BACKGROUND);
-        if (background != null) {
-            batch.draw(background, 0, 0, MainGame.VIRTUAL_WIDTH, MainGame.VIRTUAL_HEIGHT);
-        }
-
-        AshParticleSystem.render(batch);
-
-        drawTextWithShadow(titleFont, I18n.t("mp.search.title"),
-            MainGame.VIRTUAL_WIDTH / 2f - 220,
-            MainGame.VIRTUAL_HEIGHT - 140,
-            Color.FOREST, 4);
-
-        drawTextWithShadow(font, I18n.t("mp.search.text"),
-            MainGame.VIRTUAL_WIDTH / 2f - 260,
-            MainGame.VIRTUAL_HEIGHT - 210,
-            new Color(0.9f, 0.9f, 0.9f, 1f), 3);
-
-        drawConnectionStatus();
-        batch.end();
-
-        drawButtons();
-        AshParticleSystem.update(delta);
-    }
-
-    private void drawButtons() {
-        shapeRenderer.setProjectionMatrix(game.getCamera().combined);
-
-        drawEnhancedButton(cancelButton,
-            new Color(0.5f, 0.2f, 0.2f, 0.95f),
-            true);
 
         batch.begin();
-        drawButtonTextCentered(cancelButton, Color.WHITE, 1.4f);
-        batch.end();
 
-        drawNetworkIndicator();
-    }
-
-    private void drawConnectionStatus() {
-        MultiplayerScreen.ConnectionState state = MultiplayerScreen.getSharedConnectionState();
-        String statusMessage = MultiplayerScreen.getSharedStatusMessage();
-
-        float x = MainGame.VIRTUAL_WIDTH / 2f - 140;
-        float y = MainGame.VIRTUAL_HEIGHT / 2f + 40;
-
-        Color c;
-        String statusText;
-        String detail = "";
-
-        switch (state) {
-            case CONNECTING:
-                c = Color.YELLOW;
-                statusText = I18n.t("mp.conn.connecting") + getConnectingDots();
-                detail = I18n.t("mp.detail.checking_server");
-                break;
-            case RECONNECTING:
-                c = Color.ORANGE;
-                statusText = I18n.t("mp.conn.reconnecting") + getConnectingDots();
-                detail = I18n.t("mp.detail.wait_before_retry");
-                break;
-            case CONNECTED:
-                c = Color.GREEN;
-                statusText = I18n.t("mp.conn.connected");
-                detail = ""; // removed "Active"
-                break;
-            case ERROR:
-                c = Color.RED;
-                statusText = I18n.t("mp.conn.error");
-                detail = statusMessage;
-                break;
-            case DISCONNECTED:
-            default:
-                c = Color.GRAY;
-                statusText = I18n.t("mp.conn.disconnected");
-                detail = I18n.t("mp.detail.click_indicator");
+        // background
+        if (backgroundTexture != null) {
+            batch.draw(backgroundTexture, 0, 0, MainGame.VIRTUAL_WIDTH, MainGame.VIRTUAL_HEIGHT);
         }
 
-        font.getData().setScale(1.3f);
-        drawTextWithShadow(font, statusText, x, y, c, 3);
+        // Title
+        titleFont.setColor(Color.CYAN);
+        titleFont.getData().setScale(1.4f);
+        glyph.setText(titleFont, title);
+        titleFont.draw(batch, title,
+            (MainGame.VIRTUAL_WIDTH - glyph.width) / 2f,
+            MainGame.VIRTUAL_HEIGHT - 110f);
+        titleFont.getData().setScale(1.0f);
 
-        if (detail != null && !detail.isEmpty()) {
-            font.getData().setScale(1.1f);
-            drawTextWithShadow(font, detail, x, y - 50, Color.LIGHT_GRAY, 2);
+        // Player name
+        normalFont.setColor(Color.YELLOW);
+        glyph.setText(normalFont, playerName);
+        normalFont.draw(batch, playerName,
+            (MainGame.VIRTUAL_WIDTH - glyph.width) / 2f,
+            MainGame.VIRTUAL_HEIGHT - 170f);
+
+        // Searching text with dots
+        String searchingText = I18n.t("mp.searching") + getConnectingDots();
+        glyph.setText(normalFont, searchingText);
+        normalFont.draw(batch, searchingText,
+            (MainGame.VIRTUAL_WIDTH - glyph.width) / 2f,
+            MainGame.VIRTUAL_HEIGHT - 220f);
+
+        // Время поиска
+        String timeText = String.format(I18n.t("mp.search_time"), (int)searchTimer);
+        normalFont.setColor(Color.LIGHT_GRAY);
+        glyph.setText(normalFont, timeText);
+        normalFont.draw(batch, timeText,
+            (MainGame.VIRTUAL_WIDTH - glyph.width) / 2f,
+            MainGame.VIRTUAL_HEIGHT - 260f);
+
+        // Индикатор соединения
+        drawConnectionIndicator(batch);
+
+        // Cancel button
+        drawButton(batch, cancelButton, new Color(0.6f, 0.2f, 0.2f, 0.95f));
+
+        // Рендерим окно приглашения поверх всего (если видимо)
+        if (popup.isVisible()) {
+            popup.render(batch);
         }
 
-        font.getData().setScale(1.0f);
-    }
-
-    private void drawTextWithShadow(BitmapFont f, String text, float x, float y, Color color, int shadowOffset) {
-        f.setColor(new Color(0f, 0f, 0f, 0.5f));
-        f.draw(batch, text, x + shadowOffset, y - shadowOffset);
-
-        f.setColor(color);
-        f.draw(batch, text, x, y);
-
-        f.setColor(Color.WHITE);
-    }
-
-    private String getConnectingDots() {
-        int dotCount = ((int)(connectionTimer * 2)) % 4;
-        StringBuilder dots = new StringBuilder();
-        for (int i = 0; i < dotCount; i++) dots.append('.');
-        return dots.toString();
-    }
-
-    private void drawEnhancedButton(SimpleButton button, Color baseColor, boolean enabled) {
-        float x = button.x;
-        float y = button.y;
-        float w = button.width;
-        float h = button.height;
-
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
-        Color color = button.isPressed ? baseColor.cpy().mul(0.7f, 0.7f, 0.7f, 1f)
-            : (button.isHovered && enabled ? baseColor.cpy().mul(1.1f, 1.1f, 1.1f, 1f) : baseColor);
-        shapeRenderer.setColor(color);
-
-        float r = 20f;
-        shapeRenderer.rect(x + r, y, w - 2*r, h);
-        shapeRenderer.rect(x, y + r, w, h - 2*r);
-        shapeRenderer.circle(x + r, y + r, r);
-        shapeRenderer.circle(x + w - r, y + r, r);
-        shapeRenderer.circle(x + r, y + h - r, r);
-        shapeRenderer.circle(x + w - r, y + h - r, r);
-
-        shapeRenderer.end();
-
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
-        Gdx.gl.glLineWidth(4);
-        shapeRenderer.setColor(new Color(0.9f, 0.9f, 0.9f, 0.7f));
-        shapeRenderer.rect(x, y, w, h);
-        shapeRenderer.end();
-        Gdx.gl.glLineWidth(1);
-    }
-
-    private void drawButtonTextCentered(SimpleButton button, Color textColor, float desiredScale) {
-        String text = (button.text == null) ? "" : button.text;
-
-        final Color oldColor = font.getColor().cpy();
-        final float oldScaleX = font.getData().scaleX;
-        final float oldScaleY = font.getData().scaleY;
-
-        final float padding = 22f;
-        final float maxWidth = Math.max(10f, button.width - padding * 2f);
-
-        float scale = desiredScale;
-        font.getData().setScale(scale);
-        glyphLayout.setText(font, text);
-
-        if (glyphLayout.width > maxWidth && glyphLayout.width > 0.0001f) {
-            scale = scale * (maxWidth / glyphLayout.width);
-            font.getData().setScale(scale);
-            glyphLayout.setText(font, text);
-        }
-
-        float x = button.x + (button.width - glyphLayout.width) / 2f;
-        float y = button.y + (button.height + glyphLayout.height) / 2f;
-
-        font.setColor(textColor);
-        font.draw(batch, text, x, y);
-
-        font.getData().setScale(oldScaleX, oldScaleY);
-        font.setColor(oldColor);
-    }
-
-    private void drawNetworkIndicator() {
-        MultiplayerScreen.ConnectionState state = MultiplayerScreen.getSharedConnectionState();
-
-        float x = networkIndicator.x + networkIndicator.getOffsetX();
-        float y = networkIndicator.y + networkIndicator.getOffsetY();
-        float w = networkIndicator.getScaledWidth();
-        float r = w / 2f;
-        float cx = x + r;
-        float cy = y + r;
-
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
-        shapeRenderer.setColor(new Color(0, 0, 0, 0.4f));
-        shapeRenderer.circle(cx + 4, cy - 4, r);
-        shapeRenderer.end();
-
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
-        shapeRenderer.setColor(getIndicatorColor(state));
-        shapeRenderer.circle(cx, cy, r);
-        shapeRenderer.end();
-
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
-        shapeRenderer.setColor(Color.WHITE);
-        Gdx.gl.glLineWidth(5);
-        shapeRenderer.circle(cx, cy, r);
-        shapeRenderer.end();
-        Gdx.gl.glLineWidth(1);
-
-        if (state == MultiplayerScreen.ConnectionState.CONNECTING ||
-            state == MultiplayerScreen.ConnectionState.RECONNECTING) {
-
-            float pulse = 0.7f + 0.3f * (float)Math.sin(connectionTimer * 8);
-            float pr = r * pulse;
-            shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
-            shapeRenderer.setColor(1, 1, 1, 0.3f);
-            shapeRenderer.circle(cx, cy, pr);
-            shapeRenderer.end();
-        }
-
-        batch.begin();
-        Texture icon = getIndicatorIcon(state);
-        if (icon != null) {
-            float iconSize = w * 0.65f;
-            float ix = cx - iconSize / 2f;
-            float iy = cy - iconSize / 2f;
-
-            batch.setColor(0, 0, 0, 0.5f);
-            batch.draw(icon, ix + 3, iy - 3, iconSize, iconSize);
-
-            batch.setColor(Color.WHITE);
-            batch.draw(icon, ix, iy, iconSize, iconSize);
-        }
-        batch.setColor(Color.WHITE);
         batch.end();
     }
 
-    private Color getIndicatorColor(MultiplayerScreen.ConnectionState s) {
-        switch (s) {
-            case CONNECTING: return new Color(1f, 0.8f, 0f, 0.9f);
-            case RECONNECTING: return new Color(1f, 0.5f, 0f, 0.9f);
-            case CONNECTED: return new Color(0f, 0.8f, 0f, 0.9f);
-            case ERROR: return new Color(0.8f, 0f, 0f, 0.9f);
-            default: return new Color(0.5f, 0.5f, 0.5f, 0.9f);
-        }
+    @Override
+    public void hide() {
+        Gdx.input.setInputProcessor(null);
     }
 
-    private Texture getIndicatorIcon(MultiplayerScreen.ConnectionState s) {
-        switch (s) {
-            case CONNECTING:
-            case RECONNECTING:
-                return connectingIcon;
-            case CONNECTED:
-                return connectedIcon;
-            default:
-                return disconnectedIcon;
-        }
+    @Override
+    public void resize(int width, int height) {
+        viewport.update(width, height, true);
     }
 
+    @Override
+    public void pause() {}
+
+    @Override
+    public void resume() {}
+
+    @Override
+    public void dispose() {
+        // Текстуры управляются AssetManager, поэтому не нужно их освобождать здесь
+    }
+
+    // InputProcessor методы
     @Override
     public boolean touchDown(int screenX, int screenY, int pointer, int button) {
         if (pointer > 0) return false;
 
-        Vector3 pos = new Vector3(screenX, screenY, 0);
-        game.getViewport().unproject(pos);
+        Vector3 touch = new Vector3(screenX, screenY, 0);
+        viewport.unproject(touch);
 
-        if (cancelButton.contains(pos.x, pos.y)) {
+        // Проверяем, не нажали ли на кнопку отмены
+        if (cancelButton.contains(touch.x, touch.y)) {
             cancelButton.isPressed = true;
             SoundManager.playButtonClick();
             return true;
@@ -369,45 +322,79 @@ public class SearchingOpponentScreen implements Screen, InputProcessor {
     public boolean touchUp(int screenX, int screenY, int pointer, int button) {
         if (pointer > 0) return false;
 
-        Vector3 pos = new Vector3(screenX, screenY, 0);
-        game.getViewport().unproject(pos);
+        Vector3 touch = new Vector3(screenX, screenY, 0);
+        viewport.unproject(touch);
 
-        if (cancelButton.isPressed) {
+        // Обработка нажатия кнопки отмены
+        if (cancelButton.isPressed && cancelButton.contains(touch.x, touch.y)) {
             cancelButton.isPressed = false;
-            if (cancelButton.contains(pos.x, pos.y)) {
-                // Send cancel search to server (optional)
-                MultiplayerScreen.sendCommand(NetCmd.c(NetCmd.C_CANCEL_SEARCH));
-                MultiplayerScreen.setSharedStatusMessage(I18n.t("mp.msg.search_cancelled"));
-                game.setScreen(new MultiplayerScreen(game));
-            }
+
+            // Отправляем команду отмены поиска на сервер
+            MultiplayerScreen.sendCommand("CANCEL_SEARCH");
+
+            // Возвращаемся на экран мультиплеера
+            game.setScreenWithTransition(new MultiplayerScreen(game));
             return true;
         }
 
+        cancelButton.isPressed = false;
+        return false;
+    }
+
+    @Override
+    public boolean touchDragged(int screenX, int screenY, int pointer) {
+        if (pointer > 0) return false;
+
+        Vector3 touch = new Vector3(screenX, screenY, 0);
+        viewport.unproject(touch);
+
+        // Обновляем состояние наведения для кнопки
+        cancelButton.isHovered = cancelButton.contains(touch.x, touch.y);
         return false;
     }
 
     @Override
     public boolean mouseMoved(int screenX, int screenY) {
-        Vector3 pos = new Vector3(screenX, screenY, 0);
-        game.getViewport().unproject(pos);
-        cancelButton.isHovered = cancelButton.contains(pos.x, pos.y);
+        Vector3 touch = new Vector3(screenX, screenY, 0);
+        viewport.unproject(touch);
+
+        // Обновляем состояние наведения для кнопки
+        cancelButton.isHovered = cancelButton.contains(touch.x, touch.y);
         return false;
     }
 
-    @Override public boolean touchDragged(int screenX, int screenY, int pointer) { return false; }
-    @Override public boolean keyDown(int keycode) { return false; }
-    @Override public boolean keyUp(int keycode) { return false; }
-    @Override public boolean keyTyped(char character) { return false; }
-    @Override public boolean scrolled(float amountX, float amountY) { return false; }
-    @Override public boolean touchCancelled(int screenX, int screenY, int pointer, int button) { cancelButton.isPressed = false; return false; }
+    @Override
+    public boolean keyDown(int keycode) {
+        // Обработка кнопки "Назад" на Android
+        if (keycode == com.badlogic.gdx.Input.Keys.BACK || keycode == com.badlogic.gdx.Input.Keys.ESCAPE) {
+            // Отправляем команду отмены поиска на сервер
+            MultiplayerScreen.sendCommand("CANCEL_SEARCH");
 
-    @Override public void resize(int width, int height) { game.getViewport().update(width, height, true); }
-    @Override public void pause() {}
-    @Override public void resume() { Gdx.input.setInputProcessor(this); }
-    @Override public void hide() { Gdx.input.setInputProcessor(null); }
+            // Возвращаемся на экран мультиплеера
+            game.setScreenWithTransition(new MultiplayerScreen(game));
+            return true;
+        }
+        return false;
+    }
 
     @Override
-    public void dispose() {
-        shapeRenderer.dispose();
+    public boolean keyUp(int keycode) {
+        return false;
+    }
+
+    @Override
+    public boolean keyTyped(char character) {
+        return false;
+    }
+
+    @Override
+    public boolean scrolled(float amountX, float amountY) {
+        return false;
+    }
+
+    @Override
+    public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
+        cancelButton.isPressed = false;
+        return false;
     }
 }

@@ -27,6 +27,7 @@ import com.sea.battle.lite.service.I18n;
 import com.sea.battle.lite.service.NetCmd;
 import com.sea.battle.lite.service.NetDebug;
 import com.sea.battle.lite.service.PreferencesManager;
+import com.sea.battle.lite.service.RendererPool;
 import com.sea.battle.lite.service.SimpleButton;
 import com.sea.battle.lite.service.SoundManager;
 
@@ -57,7 +58,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
 
     private final MainGame game;
     private final SpriteBatch batch;
-    private final ShapeRenderer shapeRenderer;
+    private ShapeRenderer shapeRenderer;
     private final BitmapFont font;
     private final BitmapFont titleFont;
 
@@ -173,7 +174,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     // Source of truth for defaults
 // Единственный источник адреса сервера (НЕ дублировать в других классах)
     //public static volatile String SERVER_HOST =\ "194.87.102.229";
-    public static volatile String SERVER_HOST = "194.87.102.229";
+    public static volatile String SERVER_HOST = "127.0.0.1";
     public static volatile int SERVER_PORT = 442;
 
     // (опционально) удобные геттеры/сеттеры
@@ -208,7 +209,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     public MultiplayerScreen(MainGame game) {
         this.game = game;
         this.batch = game.getBatch();
-        this.shapeRenderer = new ShapeRenderer();
+        this.shapeRenderer = RendererPool.getShapeRenderer();
 
         AssetManager assets = game.getAssetManager();
         this.font = assets.getFont("normal");
@@ -661,6 +662,22 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             return;
         }
 
+        if (code == NetCmd.S_INVIDE) { // Приглашение от другого игрока
+            // Формат: 301|<b64(opponentName)>|<b64(opponentToken)>|<roomCode>
+            if (parts.length >= 4) {
+                String opponentName = safeB64Decode(parts[1]);
+                String opponentToken = safeB64Decode(parts[2]);
+                String roomCode = parts[3];
+
+                // Показываем всплывающее окно приглашения
+                InvitationPopup popup = InvitationPopup.getInstance(game);
+                Gdx.app.postRunnable(() -> {
+                    popup.showInvitation(opponentName, opponentToken, roomCode);
+                });
+            }
+            return;
+        }
+
         if (code == NetCmd.S_ROOM_ID) {
             String roomId = (parts.length >= 2) ? parts[1] : "";
 
@@ -880,6 +897,10 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         if (playWithFriendButton != null) playWithFriendButton.update(delta);
         if (backButton != null) backButton.update(delta);
 
+        // Обновляем окно приглашения
+        InvitationPopup popup = InvitationPopup.getInstance(game);
+        popup.update(delta);
+
         Gdx.gl.glClearColor(0.05f, 0.05f, 0.1f, 1);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
 
@@ -909,6 +930,11 @@ public class MultiplayerScreen implements Screen, InputProcessor {
 
         // Connection status (no "Active" and no "Server:" line)
         drawConnectionStatus();
+
+        // Рендерим окно приглашения поверх всего (если видимо)
+        if (popup.isVisible()) {
+            popup.render(batch);
+        }
 
         batch.end();
 
@@ -1392,7 +1418,8 @@ public class MultiplayerScreen implements Screen, InputProcessor {
 
     @Override
     public void dispose() {
-        shapeRenderer.dispose();
+        shapeRenderer = null;
+
         if (uiStage != null) uiStage.dispose();
         if (uiSkin != null) uiSkin.dispose();
         if (textFieldBackground != null) textFieldBackground.dispose();
