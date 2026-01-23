@@ -239,9 +239,10 @@ public class BattleRenderer {
         float rightX = panelX + panelW - padX;
         float maxWidth = panelW - padX * 2f;
 
-        // ===== 2) Final score (top) =====
+        // ===== 2) Final score (top) - УВЕЛИЧЕН НА 25% =====
         if (largeFont != null) {
-            largeFont.getData().setScale(1.05f * scaleAnim);
+            // Увеличиваем размер шрифта примерно на 25% (с 1.05 до 1.31)
+            largeFont.getData().setScale(1.31f * scaleAnim);
             tempColor.set(Color.GREEN);
             tempColor.a = textAlpha;
             largeFont.setColor(tempColor);
@@ -251,7 +252,9 @@ public class BattleRenderer {
 
             glyphLayout.setText(largeFont, matchScore);
             largeFont.draw(batch, matchScore, VIRTUAL_WIDTH / 2f - glyphLayout.width / 2f, y);
-            y -= 40f * scaleAnim;
+
+            // Добавляем отступ сверху 20 пикселей (учитывая масштабирование)
+            y -= (40f * scaleAnim + 20f * scaleAnim);
         }
 
         // ===== 3) Victory / Defeat =====
