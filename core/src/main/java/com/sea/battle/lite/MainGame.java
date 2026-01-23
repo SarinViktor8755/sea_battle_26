@@ -95,9 +95,9 @@ public class MainGame extends Game {
                 getScreen().dispose();
             }
 
-            // 2. Останавливаем звук
+// 2. Останавливаем звук
             System.out.println("Disposing sound...");
-            SoundManager.dispose();
+            SoundManager.disposeStatic(); // Используем статический метод
 
             // 3. Останавливаем NetworkManager
             System.out.println("Shutting down NetworkManager...");
