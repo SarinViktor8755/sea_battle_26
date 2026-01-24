@@ -188,9 +188,7 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
     @Override
     public void render(float delta) {
-        // Гарантируем инициализацию shapes перед использованием
         ensureShapesInitialized();
-
         pollNetwork();
         checkConnectionLostAndReturn();
         if (returningToMp) return;
@@ -203,23 +201,19 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         connectBtn.update(delta);
         backBtn.update(delta);
 
-        // Обновляем окно приглашения
         InvitationPopup popup = InvitationPopup.getInstance(game);
         popup.update(delta);
 
         Gdx.gl.glClearColor(0.05f, 0.05f, 0.10f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
-
         viewport.apply();
         game.getBatch().setProjectionMatrix(game.getCamera().combined);
-
-        // Безопасная установка проекционной матрицы
         if (shapes != null) {
             shapes.setProjectionMatrix(game.getCamera().combined);
         }
 
+        // === 1. Фон + текст (без попапа) ===
         game.getBatch().begin();
-
         if (bgTex != null) {
             game.getBatch().draw(bgTex, 0, 0, MainGame.VIRTUAL_WIDTH, MainGame.VIRTUAL_HEIGHT);
         }
@@ -227,15 +221,13 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         // Your room line
         String yourLabel = tOr("mp.friend.your_room_label", isRu() ? "Ваш номер комнаты:" : "Your room code:");
         String codeToShow = (myRoomCode == null || myRoomCode.trim().isEmpty())
-            ? tOr("mp.friend.your_room_wait", "...")
-            : myRoomCode.trim();
+            ? tOr("mp.friend.your_room_wait", "...") : myRoomCode.trim();
         String yourLine = yourLabel + " " + codeToShow;
         float yRoomLine = MainGame.VIRTUAL_HEIGHT - 210f;
         drawCenteredFitWidthColored(titleFont, yourLine, yRoomLine, TITLE_SCALE, GREEN, MainGame.VIRTUAL_WIDTH * 0.92f);
 
         // Label above boxes
-        String friendLabel = tOr("mp.friend.friend_room_label",
-            isRu() ? "КОД КОМНАТЫ ДРУГА" : "FRIEND ROOM CODE");
+        String friendLabel = tOr("mp.friend.friend_room_label", isRu() ? "КОД КОМНАТЫ ДРУГА" : "FRIEND ROOM CODE");
         float yFriend = boxY + boxH + 65f;
         drawCenteredFitWidthColored(titleFont, friendLabel, yFriend, LABEL_SCALE, GREEN, MainGame.VIRTUAL_WIDTH * 0.92f);
 
@@ -254,7 +246,7 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
         game.getBatch().end();
 
-        // Boxes - только если shapes инициализирован
+        // === 2. Boxes (ShapeRenderer) ===
         if (shapes != null) {
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             for (int i = 0; i < CODE_LEN; i++) {
@@ -263,7 +255,6 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
                 shapes.rect(x, boxY, boxW, boxH);
             }
             shapes.end();
-
             shapes.begin(ShapeRenderer.ShapeType.Line);
             shapes.setColor(BOX_BORDER);
             for (int i = 0; i < CODE_LEN; i++) {
@@ -273,15 +264,17 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
             shapes.end();
         }
 
+        // === 3. Цифры внутри боксов ===
         game.getBatch().begin();
         drawDigits();
-
-        // Рендерим окно приглашения поверх всего (если видимо)
-        if (popup.isVisible()) {
-            popup.render(game.getBatch());
-        }
-
         game.getBatch().end();
+
+        // === 4. ПОПАП ПОВЕРХ ВСЕГО ===
+        if (popup.isVisible()) {
+            game.getBatch().begin();
+            popup.render(game.getBatch());
+            game.getBatch().end();
+        }
     }
 
     // -------------------- Status logic --------------------

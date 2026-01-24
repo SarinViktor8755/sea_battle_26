@@ -901,33 +901,29 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             lastLang = I18n.lang();
             updateLocalizedTexts();
         }
-
         connectionTimer += delta * CONNECTION_ANIMATION_SPEED;
         uiStage.act(delta);
 
-        // Button press-scale animation (like MainMenuScreen)
+        // Button press-scale animation
         if (networkIndicator != null) networkIndicator.update(delta);
         if (findOpponentButton != null) findOpponentButton.update(delta);
         if (playWithFriendButton != null) playWithFriendButton.update(delta);
         if (backButton != null) backButton.update(delta);
 
-        // Обновляем окно приглашения
         InvitationPopup popup = InvitationPopup.getInstance(game);
         popup.update(delta);
 
         Gdx.gl.glClearColor(0.05f, 0.05f, 0.1f, 1);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
-
         game.getViewport().apply();
         batch.setProjectionMatrix(game.getCamera().combined);
 
+        // === 1. Фон + основной контент (без попапа) ===
         batch.begin();
-
         Texture background = game.getAssetManager().getTexture(AssetManager.BACKGROUND);
         if (background != null) {
             batch.draw(background, 0, 0, MainGame.VIRTUAL_WIDTH, MainGame.VIRTUAL_HEIGHT);
         }
-
         AshParticleSystem.render(batch);
 
         // Title
@@ -942,22 +938,24 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             MainGame.VIRTUAL_HEIGHT - 210,
             Color.YELLOW, 3);
 
-        // Connection status (no "Active" and no "Server:" line)
+        // Connection status
         drawConnectionStatus();
-
-        // Рендерим окно приглашения поверх всего (если видимо)
-        if (popup.isVisible()) {
-            popup.render(batch);
-        }
 
         batch.end();
 
+        // === 2. Кнопки и UI (ShapeRenderer + Scene2D) ===
         drawButtons();
         drawNetworkIndicator();
-
         uiStage.draw();
 
         AshParticleSystem.update(delta);
+
+        // === 3. ПОПАП ПОВЕРХ ВСЕГО ===
+        if (popup.isVisible()) {
+            batch.begin();
+            popup.render(batch);
+            batch.end();
+        }
     }
 
     private void drawTextWithShadow(BitmapFont f, String text, float x, float y, Color color, int shadowOffset) {
