@@ -173,33 +173,35 @@ public class MainMenuScreen implements Screen, InputProcessor {
         muteSoundButton.update(delta);
         languageButton.update(delta);
 
-        // Обновляем окно приглашения
         InvitationPopup popup = InvitationPopup.getInstance(game);
         popup.update(delta);
 
         Gdx.gl.glClearColor(0.05f, 0.05f, 0.1f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
         game.getViewport().apply();
+
         SpriteBatch batch = game.getBatch();
         batch.setProjectionMatrix(game.getCamera().combined);
-        batch.begin();
 
+        // === 1. Фон и основной контент (без попапа) ===
+        batch.begin();
         Texture background = game.getAssetManager().getTexture(AssetManager.BACKGROUND);
         if (background != null) {
             batch.draw(background, 0, 0, MainGame.VIRTUAL_WIDTH, MainGame.VIRTUAL_HEIGHT);
         }
-
         AshParticleSystem.render(batch);
         drawTitle(batch, delta);
-
-        // Рендерим окно приглашения поверх всего (если видимо)
-        if (popup.isVisible()) {
-            popup.render(batch);
-        }
-
         batch.end();
 
+        // === 2. Кнопки (ShapeRenderer + текст) ===
         drawButtons();
+
+        // === 3. ПОПАП ПОВЕРХ ВСЕГО ===
+        if (popup.isVisible()) {
+            batch.begin();
+            popup.render(batch);
+            batch.end();
+        }
 
         AshParticleSystem.update(delta);
     }
