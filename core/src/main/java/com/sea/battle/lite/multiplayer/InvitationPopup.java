@@ -18,6 +18,9 @@ public class InvitationPopup implements InputProcessor {
 
     private static InvitationPopup instance;
 
+    // Флаг блокировки для предотвращения двойного открытия
+    private static boolean isPopupVisible = false;
+
     private final MainGame game;
     private final BitmapFont font;
     private final BitmapFont titleFont;
@@ -39,6 +42,9 @@ public class InvitationPopup implements InputProcessor {
     private float popupX, popupY;
 
     private InputProcessor previousInputProcessor;
+
+    // Добавляем флаг для отслеживания, был ли InputProcessor уже перехвачен
+    private boolean hasTakenInputProcessor = false;
 
     private InvitationPopup(MainGame game) {
         this.game = game;
@@ -84,10 +90,24 @@ public class InvitationPopup implements InputProcessor {
     }
 
     public void showInvitation(String opponentName, String opponentToken, String roomCode) {
+        // Блокируем двойное открытие
+        if (isPopupVisible) {
+            System.out.println("InvitationPopup: Popup already visible, ignoring duplicate invitation");
+            return;
+        }
+
+        // Проверяем, не отображается ли уже попап
+        if (visible) {
+            System.out.println("InvitationPopup: Already showing another invitation");
+            return;
+        }
+
         this.opponentName = opponentName;
         this.opponentToken = opponentToken;
         this.roomCode = roomCode;
         this.visible = true;
+        this.hasTakenInputProcessor = false;
+        isPopupVisible = true;
 
         updateLocalizedTexts();
 
@@ -117,25 +137,34 @@ public class InvitationPopup implements InputProcessor {
 
         // Устанавливаем этот обработчик как активный
         Gdx.input.setInputProcessor(this);
+        hasTakenInputProcessor = true;
 
         SoundManager.playButtonClick();
+
+        System.out.println("InvitationPopup: Showing invitation from " + opponentName);
     }
 
     public void hide() {
+        if (!visible) return;
+
         this.visible = false;
         this.opponentName = "";
         this.opponentToken = "";
         this.roomCode = "";
+        isPopupVisible = false;
+        hasTakenInputProcessor = false;
 
         // Восстанавливаем предыдущий InputProcessor
         if (previousInputProcessor != null) {
             Gdx.input.setInputProcessor(previousInputProcessor);
         }
         previousInputProcessor = null;
+
+        System.out.println("InvitationPopup: Hidden");
     }
 
     public boolean isVisible() {
-        return visible;
+        return visible && isPopupVisible;
     }
 
     private void updateLocalizedTexts() {
@@ -156,7 +185,7 @@ public class InvitationPopup implements InputProcessor {
     public void render(SpriteBatch batch) {
         if (!visible) return;
 
-        // Темный фон
+        // Темный фон, который ПЕРЕКРЫВАЕТ ВСЁ
         batch.setColor(0f, 0f, 0f, 0.7f);
         batch.draw(buttonTexture, 0, 0, MainGame.VIRTUAL_WIDTH, MainGame.VIRTUAL_HEIGHT);
         batch.setColor(Color.WHITE);
@@ -274,6 +303,12 @@ public class InvitationPopup implements InputProcessor {
             return true;
         }
 
+        // Если клик вне попапа - скрываем его
+        if (!isTouchInPopup(touch.x, touch.y)) {
+            declineInvitation();
+            return true;
+        }
+
         return false;
     }
 
@@ -327,13 +362,41 @@ public class InvitationPopup implements InputProcessor {
         return false;
     }
 
-    @Override public boolean keyDown(int keycode) { return false; }
+    @Override public boolean keyDown(int keycode) {
+        // Блокируем все клавиши, кроме ESC/BACK для закрытия
+        if (keycode == com.badlogic.gdx.Input.Keys.ESCAPE || keycode == com.badlogic.gdx.Input.Keys.BACK) {
+            declineInvitation();
+            return true;
+        }
+        return false;
+    }
+
     @Override public boolean keyUp(int keycode) { return false; }
     @Override public boolean keyTyped(char character) { return false; }
     @Override public boolean scrolled(float amountX, float amountY) { return false; }
-    @Override public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
+
+    @Override
+    public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
         acceptButton.isPressed = false;
         declineButton.isPressed = false;
         return false;
+    }
+
+    private boolean isTouchInPopup(float x, float y) {
+        return x >= popupX && x <= popupX + popupWidth &&
+            y >= popupY && y <= popupY + popupHeight;
+    }
+
+    // Статический метод для принудительного скрытия попапа (на случай сбоев)
+    public static void forceHide() {
+        if (instance != null) {
+            instance.hide();
+        }
+        isPopupVisible = false;
+    }
+
+    // Проверка, активно ли сейчас окно приглашения
+    public static boolean isPopupCurrentlyVisible() {
+        return isPopupVisible;
     }
 }
