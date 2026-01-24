@@ -2,12 +2,14 @@ package com.sea.battle.lite.multiplayer;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.InputProcessor;
+import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.TimeUtils;
 import com.sea.battle.lite.MainGame;
 import com.sea.battle.lite.service.AssetManager;
 import com.sea.battle.lite.service.I18n;
@@ -18,9 +20,6 @@ public class InvitationPopup implements InputProcessor {
 
     private static InvitationPopup instance;
 
-    // Флаг блокировки для предотвращения двойного открытия
-    private static boolean isPopupVisible = false;
-
     private final MainGame game;
     private final BitmapFont font;
     private final BitmapFont titleFont;
@@ -30,6 +29,10 @@ public class InvitationPopup implements InputProcessor {
     private String opponentName = "";
     private String opponentToken = "";
     private String roomCode = "";
+
+    // Anti-double-show (server can send the same invite more than once)
+    private String lastInviteKey = "";
+    private long lastInviteAtMillis = 0L;
 
     private SimpleButton acceptButton;
     private SimpleButton declineButton;
@@ -42,9 +45,6 @@ public class InvitationPopup implements InputProcessor {
     private float popupX, popupY;
 
     private InputProcessor previousInputProcessor;
-
-    // Добавляем флаг для отслеживания, был ли InputProcessor уже перехвачен
-    private boolean hasTakenInputProcessor = false;
 
     private InvitationPopup(MainGame game) {
         this.game = game;
@@ -90,24 +90,38 @@ public class InvitationPopup implements InputProcessor {
     }
 
     public void showInvitation(String opponentName, String opponentToken, String roomCode) {
-        // Блокируем двойное открытие
-        if (isPopupVisible) {
-            System.out.println("InvitationPopup: Popup already visible, ignoring duplicate invitation");
-            return;
-        }
+        String n = (opponentName == null) ? "" : opponentName;
+        String t = (opponentToken == null) ? "" : opponentToken;
+        String r = (roomCode == null) ? "" : roomCode;
 
-        // Проверяем, не отображается ли уже попап
+        String key = t + "|" + r;
+        long now = TimeUtils.millis();
+
+        // Если окно уже показано — НЕ трогаем стек InputProcessor, иначе можно "зациклиться" на попапе
         if (visible) {
-            System.out.println("InvitationPopup: Already showing another invitation");
+            // Игнорируем дубликаты. Если вдруг пришло другое приглашение — обновим текст, но останемся модальными.
+            if (!key.equals(lastInviteKey)) {
+                this.opponentName = n;
+                this.opponentToken = t;
+                this.roomCode = r;
+                this.lastInviteKey = key;
+                this.lastInviteAtMillis = now;
+                updateLocalizedTexts();
+            }
             return;
         }
 
-        this.opponentName = opponentName;
-        this.opponentToken = opponentToken;
-        this.roomCode = roomCode;
+        // Debounce одинаковых приглашений (часто сервер/сеть может продублировать пакет)
+        if (key.equals(lastInviteKey) && (now - lastInviteAtMillis) < 800L) {
+            return;
+        }
+
+        this.opponentName = n;
+        this.opponentToken = t;
+        this.roomCode = r;
         this.visible = true;
-        this.hasTakenInputProcessor = false;
-        isPopupVisible = true;
+        this.lastInviteKey = key;
+        this.lastInviteAtMillis = now;
 
         updateLocalizedTexts();
 
@@ -115,56 +129,88 @@ public class InvitationPopup implements InputProcessor {
         popupX = (MainGame.VIRTUAL_WIDTH - popupWidth) / 2f;
         popupY = (MainGame.VIRTUAL_HEIGHT - popupHeight) / 2f;
 
-        // Пересоздаем кнопки с правильными позициями
+        // Позиции кнопок
         float buttonWidth = popupWidth * 0.35f;
         float buttonHeight = 60f;
         float spacing = 20f;
         float totalWidth = buttonWidth * 2 + spacing;
         float startX = (MainGame.VIRTUAL_WIDTH - totalWidth) / 2f;
 
-        acceptButton.x = startX;
-        acceptButton.y = popupY + 80f;
-        acceptButton.width = buttonWidth;
-        acceptButton.height = buttonHeight;
+        if (acceptButton != null) {
+            acceptButton.x = startX;
+            acceptButton.y = popupY + 80f;
+            acceptButton.width = buttonWidth;
+            acceptButton.height = buttonHeight;
+            acceptButton.isPressed = false;
+            acceptButton.isHovered = false;
+        }
+        if (declineButton != null) {
+            declineButton.x = startX + buttonWidth + spacing;
+            declineButton.y = popupY + 80f;
+            declineButton.width = buttonWidth;
+            declineButton.height = buttonHeight;
+            declineButton.isPressed = false;
+            declineButton.isHovered = false;
+        }
 
-        declineButton.x = startX + buttonWidth + spacing;
-        declineButton.y = popupY + 80f;
-        declineButton.width = buttonWidth;
-        declineButton.height = buttonHeight;
+        // Сохраняем предыдущий обработчик ввода только один раз
+        InputProcessor current = Gdx.input.getInputProcessor();
+        if (current != this) {
+            previousInputProcessor = current;
+        }
 
-        // Сохраняем предыдущий обработчик ввода
-        previousInputProcessor = Gdx.input.getInputProcessor();
-
-        // Устанавливаем этот обработчик как активный
+        // Делаем попап модальным
         Gdx.input.setInputProcessor(this);
-        hasTakenInputProcessor = true;
 
         SoundManager.playButtonClick();
-
-        System.out.println("InvitationPopup: Showing invitation from " + opponentName);
     }
 
     public void hide() {
-        if (!visible) return;
+        // Уже скрыто — но если InputProcessor по ошибке остался на попапе, восстановим.
+        if (!visible) {
+            if (Gdx.input.getInputProcessor() == this) {
+                restoreInputProcessorSafely();
+            }
+            return;
+        }
 
         this.visible = false;
         this.opponentName = "";
         this.opponentToken = "";
         this.roomCode = "";
-        isPopupVisible = false;
-        hasTakenInputProcessor = false;
 
-        // Восстанавливаем предыдущий InputProcessor
-        if (previousInputProcessor != null) {
-            Gdx.input.setInputProcessor(previousInputProcessor);
+        if (acceptButton != null) {
+            acceptButton.isPressed = false;
+            acceptButton.isHovered = false;
         }
+        if (declineButton != null) {
+            declineButton.isPressed = false;
+            declineButton.isHovered = false;
+        }
+
+        restoreInputProcessorSafely();
+    }
+
+    private void restoreInputProcessorSafely() {
+        InputProcessor restore = previousInputProcessor;
         previousInputProcessor = null;
 
-        System.out.println("InvitationPopup: Hidden");
+        if (restore != null && restore != this) {
+            Gdx.input.setInputProcessor(restore);
+            return;
+        }
+
+        // Fallback: вернем управление текущему экрану, если он InputProcessor
+        Screen currentScreen = game.getScreen();
+        if (currentScreen instanceof InputProcessor) {
+            Gdx.input.setInputProcessor((InputProcessor) currentScreen);
+        } else {
+            Gdx.input.setInputProcessor(null);
+        }
     }
 
     public boolean isVisible() {
-        return visible && isPopupVisible;
+        return visible;
     }
 
     private void updateLocalizedTexts() {
@@ -185,7 +231,7 @@ public class InvitationPopup implements InputProcessor {
     public void render(SpriteBatch batch) {
         if (!visible) return;
 
-        // Темный фон, который ПЕРЕКРЫВАЕТ ВСЁ
+        // Темный фон
         batch.setColor(0f, 0f, 0f, 0.7f);
         batch.draw(buttonTexture, 0, 0, MainGame.VIRTUAL_WIDTH, MainGame.VIRTUAL_HEIGHT);
         batch.setColor(Color.WHITE);
@@ -303,13 +349,7 @@ public class InvitationPopup implements InputProcessor {
             return true;
         }
 
-        // Если клик вне попапа - скрываем его
-        if (!isTouchInPopup(touch.x, touch.y)) {
-            declineInvitation();
-            return true;
-        }
-
-        return false;
+        return true;
     }
 
     @Override
@@ -333,7 +373,7 @@ public class InvitationPopup implements InputProcessor {
 
         acceptButton.isPressed = false;
         declineButton.isPressed = false;
-        return false;
+        return true;
     }
 
     @Override
@@ -362,41 +402,14 @@ public class InvitationPopup implements InputProcessor {
         return false;
     }
 
-    @Override public boolean keyDown(int keycode) {
-        // Блокируем все клавиши, кроме ESC/BACK для закрытия
-        if (keycode == com.badlogic.gdx.Input.Keys.ESCAPE || keycode == com.badlogic.gdx.Input.Keys.BACK) {
-            declineInvitation();
-            return true;
-        }
-        return false;
-    }
-
+    @Override public boolean keyDown(int keycode) { return false; }
     @Override public boolean keyUp(int keycode) { return false; }
     @Override public boolean keyTyped(char character) { return false; }
     @Override public boolean scrolled(float amountX, float amountY) { return false; }
-
-    @Override
-    public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
+    @Override public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
         acceptButton.isPressed = false;
         declineButton.isPressed = false;
-        return false;
-    }
-
-    private boolean isTouchInPopup(float x, float y) {
-        return x >= popupX && x <= popupX + popupWidth &&
-            y >= popupY && y <= popupY + popupHeight;
-    }
-
-    // Статический метод для принудительного скрытия попапа (на случай сбоев)
-    public static void forceHide() {
-        if (instance != null) {
-            instance.hide();
-        }
-        isPopupVisible = false;
-    }
-
-    // Проверка, активно ли сейчас окно приглашения
-    public static boolean isPopupCurrentlyVisible() {
-        return isPopupVisible;
+        return true;
     }
 }
+ 

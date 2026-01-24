@@ -149,6 +149,11 @@ public class MainMenuScreen implements Screen, InputProcessor {
         ensureShapesInitialized();
 
         Gdx.input.setInputProcessor(this);
+        // Если попап уже видим (например, пришел инвайт до перехода на экран) — делаем его модальным
+        InvitationPopup popup = InvitationPopup.getInstance(game);
+        if (popup.isVisible()) {
+            Gdx.input.setInputProcessor(popup);
+        }
         SoundManager.playBackgroundMusic();
         lastHoverSoundTime = TimeUtils.millis();
         updateButtonTexts();
@@ -173,36 +178,34 @@ public class MainMenuScreen implements Screen, InputProcessor {
         muteSoundButton.update(delta);
         languageButton.update(delta);
 
+        // Обновляем окно приглашения
         InvitationPopup popup = InvitationPopup.getInstance(game);
         popup.update(delta);
 
         Gdx.gl.glClearColor(0.05f, 0.05f, 0.1f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
         game.getViewport().apply();
-
         SpriteBatch batch = game.getBatch();
         batch.setProjectionMatrix(game.getCamera().combined);
-
-        // === 1. Фон и основной контент (без попапа) ===
         batch.begin();
+
         Texture background = game.getAssetManager().getTexture(AssetManager.BACKGROUND);
         if (background != null) {
             batch.draw(background, 0, 0, MainGame.VIRTUAL_WIDTH, MainGame.VIRTUAL_HEIGHT);
         }
+
         AshParticleSystem.render(batch);
         drawTitle(batch, delta);
         batch.end();
 
-        // === 2. Кнопки (ShapeRenderer + текст) ===
         drawButtons();
 
-        // === 3. ПОПАП ПОВЕРХ ВСЕГО ===
+        // Попап рисуем ПОСЛЕ всех кнопок/шейпов, чтобы он перекрывал всё меню
         if (popup.isVisible()) {
             batch.begin();
             popup.render(batch);
             batch.end();
         }
-
         AshParticleSystem.update(delta);
     }
 
@@ -567,3 +570,4 @@ public class MainMenuScreen implements Screen, InputProcessor {
         }
     }
 }
+ 

@@ -443,6 +443,11 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     @Override
     public void show() {
         Gdx.input.setInputProcessor(this);
+        // Если попап уже показан — оставляем его модальным
+        InvitationPopup popup = InvitationPopup.getInstance(game);
+        if (popup.isVisible()) {
+            Gdx.input.setInputProcessor(popup);
+        }
         SoundManager.playBackgroundMusic();
 
         lastLang = I18n.lang();
@@ -901,29 +906,33 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             lastLang = I18n.lang();
             updateLocalizedTexts();
         }
+
         connectionTimer += delta * CONNECTION_ANIMATION_SPEED;
         uiStage.act(delta);
 
-        // Button press-scale animation
+        // Button press-scale animation (like MainMenuScreen)
         if (networkIndicator != null) networkIndicator.update(delta);
         if (findOpponentButton != null) findOpponentButton.update(delta);
         if (playWithFriendButton != null) playWithFriendButton.update(delta);
         if (backButton != null) backButton.update(delta);
 
+        // Обновляем окно приглашения
         InvitationPopup popup = InvitationPopup.getInstance(game);
         popup.update(delta);
 
         Gdx.gl.glClearColor(0.05f, 0.05f, 0.1f, 1);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+
         game.getViewport().apply();
         batch.setProjectionMatrix(game.getCamera().combined);
 
-        // === 1. Фон + основной контент (без попапа) ===
         batch.begin();
+
         Texture background = game.getAssetManager().getTexture(AssetManager.BACKGROUND);
         if (background != null) {
             batch.draw(background, 0, 0, MainGame.VIRTUAL_WIDTH, MainGame.VIRTUAL_HEIGHT);
         }
+
         AshParticleSystem.render(batch);
 
         // Title
@@ -938,24 +947,25 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             MainGame.VIRTUAL_HEIGHT - 210,
             Color.YELLOW, 3);
 
-        // Connection status
+        // Connection status (no "Active" and no "Server:" line)
         drawConnectionStatus();
-
         batch.end();
 
-        // === 2. Кнопки и UI (ShapeRenderer + Scene2D) ===
         drawButtons();
         drawNetworkIndicator();
+
         uiStage.draw();
 
-        AshParticleSystem.update(delta);
-
-        // === 3. ПОПАП ПОВЕРХ ВСЕГО ===
+        // Попап рисуем в самом конце (перекрывает кнопки, stage и индикаторы)
         if (popup.isVisible()) {
+            batch.setProjectionMatrix(game.getCamera().combined);
+            batch.setColor(Color.WHITE);
             batch.begin();
             popup.render(batch);
             batch.end();
         }
+
+        AshParticleSystem.update(delta);
     }
 
     private void drawTextWithShadow(BitmapFont f, String text, float x, float y, Color color, int shadowOffset) {
@@ -1493,3 +1503,4 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     }
 }
 
+ 
