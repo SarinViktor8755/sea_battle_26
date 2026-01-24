@@ -110,6 +110,39 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         return staticRoomCode;
     }
 
+
+
+    // ---------------------------------------------------------------------
+    // Headless network driver
+    // ---------------------------------------------------------------------
+    // Чтобы получать приглашения (301) на любых экранах, держим постоянный "драйвер"
+    // подключения, который НЕ устанавливается как Screen и поэтому не будет dispose() при переходах.
+    private static volatile MultiplayerScreen netDriver;
+    private static final Object netDriverLock = new Object();
+
+    /** Подключиться к серверу, если ещё не подключены. Можно вызывать с любого экрана. */
+    public static void connectIfNeeded(MainGame game) {
+        if (game == null) return;
+
+        if (netDriver == null) {
+            synchronized (netDriverLock) {
+                if (netDriver == null) {
+                    netDriver = new MultiplayerScreen(game, true); // headless driver
+                }
+            }
+        }
+
+        if (staticConnectionState == ConnectionState.DISCONNECTED ||
+            staticConnectionState == ConnectionState.ERROR) {
+            try {
+                netDriver.startConnection();
+            } catch (Throwable t) {
+                // Не падаем из UI из-за сетевой ошибки
+                updateStaticState(ConnectionState.ERROR, I18n.t("mp.conn.error"));
+            }
+        }
+    }
+
     // Shared: match + room events (consumed by other screens)
     public static final class PendingMatch {
         public final String matchId;
@@ -205,6 +238,46 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     private static final Color INPUT_FIELD_FOCUSED_COLOR = new Color(0.2f, 0.2f, 0.35f, 0.95f);
     private static final Color INPUT_FIELD_BORDER_COLOR = new Color(0.4f, 0.6f, 1f, 0.8f);
     private static final Color LABEL_SHADOW_COLOR = new Color(0f, 0f, 0f, 0.5f);
+
+    /** Внутренний конструктор: headless режим (только сеть, без UI ресурсов). */
+    private MultiplayerScreen(MainGame game, boolean headless) {
+        this.game = game;
+        this.batch = game.getBatch();
+        this.shapeRenderer = null;
+
+        // В headless-режиме UI не создаём
+        this.font = null;
+        this.titleFont = null;
+        this.menuButtonBgTex = null;
+
+        this.uiStage = null;
+        this.uiSkin = null;
+        this.nameInputField = null;
+
+        this.networkIndicator = null;
+        this.findOpponentButton = null;
+        this.playWithFriendButton = null;
+        this.backButton = null;
+
+        this.connectedIcon = null;
+        this.connectingIcon = null;
+        this.disconnectedIcon = null;
+
+        this.textFieldBackground = null;
+        this.textFieldBackgroundFocused = null;
+
+        // Player identity (for handshake)
+        this.currentPlayerName = PreferencesManager.getPlayerName();
+        if (this.currentPlayerName == null || this.currentPlayerName.trim().isEmpty()) {
+            this.currentPlayerName = "Player" + (int)(Math.random() * 1000);
+            PreferencesManager.savePlayerName(this.currentPlayerName);
+        }
+        this.playerToken = generatePlayerToken();
+        this.nameSentToServer = false;
+
+        syncState();
+    }
+
 
     public MultiplayerScreen(MainGame game) {
         this.game = game;
@@ -443,20 +516,12 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     @Override
     public void show() {
         Gdx.input.setInputProcessor(this);
-        // Если попап уже показан — оставляем его модальным
-        InvitationPopup popup = InvitationPopup.getInstance(game);
-        if (popup.isVisible()) {
-            Gdx.input.setInputProcessor(popup);
-        }
         SoundManager.playBackgroundMusic();
 
         lastLang = I18n.lang();
         updateLocalizedTexts();
 
-        if (staticConnectionState == ConnectionState.DISCONNECTED ||
-            staticConnectionState == ConnectionState.ERROR) {
-            startConnection();
-        }
+        MultiplayerScreen.connectIfNeeded(game);
     }
 
     private void startConnection() {
@@ -907,17 +972,36 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             updateLocalizedTexts();
         }
 
+        // -----------------------------------------------------------------
+        // Invitation popup MUST be modal and MUST render last.
+        // Note: a 301 invite can arrive while we are already on this screen,
+        // so we enforce the input processor here, not only in show().
+        // -----------------------------------------------------------------
+        InvitationPopup popup = InvitationPopup.getInstance(game);
+        final boolean popupVisible = popup.isVisible();
+        if (popupVisible) {
+            if (Gdx.input.getInputProcessor() != popup) {
+                Gdx.input.setInputProcessor(popup);
+            }
+        } else {
+            if (Gdx.input.getInputProcessor() != this) {
+                Gdx.input.setInputProcessor(this);
+            }
+        }
+
         connectionTimer += delta * CONNECTION_ANIMATION_SPEED;
         uiStage.act(delta);
 
         // Button press-scale animation (like MainMenuScreen)
-        if (networkIndicator != null) networkIndicator.update(delta);
-        if (findOpponentButton != null) findOpponentButton.update(delta);
-        if (playWithFriendButton != null) playWithFriendButton.update(delta);
-        if (backButton != null) backButton.update(delta);
+        // While popup is visible, do not animate underlying buttons.
+        if (!popupVisible) {
+            if (networkIndicator != null) networkIndicator.update(delta);
+            if (findOpponentButton != null) findOpponentButton.update(delta);
+            if (playWithFriendButton != null) playWithFriendButton.update(delta);
+            if (backButton != null) backButton.update(delta);
+        }
 
-        // Обновляем окно приглашения
-        InvitationPopup popup = InvitationPopup.getInstance(game);
+        // Update invitation popup
         popup.update(delta);
 
         Gdx.gl.glClearColor(0.05f, 0.05f, 0.1f, 1);
@@ -949,6 +1033,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
 
         // Connection status (no "Active" and no "Server:" line)
         drawConnectionStatus();
+
         batch.end();
 
         drawButtons();
@@ -956,10 +1041,9 @@ public class MultiplayerScreen implements Screen, InputProcessor {
 
         uiStage.draw();
 
-        // Попап рисуем в самом конце (перекрывает кнопки, stage и индикаторы)
-        if (popup.isVisible()) {
-            batch.setProjectionMatrix(game.getCamera().combined);
-            batch.setColor(Color.WHITE);
+        // IMPORTANT: render popup AFTER all UI/stage/shape rendering.
+        // Otherwise menu buttons will be drawn on top of it.
+        if (popupVisible) {
             batch.begin();
             popup.render(batch);
             batch.end();
@@ -1502,5 +1586,3 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         }
     }
 }
-
- 

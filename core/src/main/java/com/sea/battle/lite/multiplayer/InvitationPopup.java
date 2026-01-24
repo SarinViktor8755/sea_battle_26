@@ -2,14 +2,12 @@ package com.sea.battle.lite.multiplayer;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.InputProcessor;
-import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.TimeUtils;
 import com.sea.battle.lite.MainGame;
 import com.sea.battle.lite.service.AssetManager;
 import com.sea.battle.lite.service.I18n;
@@ -30,11 +28,12 @@ public class InvitationPopup implements InputProcessor {
     private String opponentToken = "";
     private String roomCode = "";
 
-    // Anti-double-show (server can send the same invite more than once)
-    private String lastInviteKey = "";
-    private long lastInviteAtMillis = 0L;
+    
 
-    private SimpleButton acceptButton;
+    // Anti double-show (server may send 301 twice)
+    private long lastShowAtMs = 0L;
+    private String lastInviteKey = "";
+private SimpleButton acceptButton;
     private SimpleButton declineButton;
 
     private Texture backgroundTexture;
@@ -90,123 +89,77 @@ public class InvitationPopup implements InputProcessor {
     }
 
     public void showInvitation(String opponentName, String opponentToken, String roomCode) {
-        String n = (opponentName == null) ? "" : opponentName;
-        String t = (opponentToken == null) ? "" : opponentToken;
-        String r = (roomCode == null) ? "" : roomCode;
-
-        String key = t + "|" + r;
-        long now = TimeUtils.millis();
-
-        // Если окно уже показано — НЕ трогаем стек InputProcessor, иначе можно "зациклиться" на попапе
+        // Если попап уже открыт — повторный 301 игнорируем, чтобы не "ломать" ввод
+        String inviteKey = String.valueOf(opponentToken) + "|" + String.valueOf(roomCode);
+        long now = System.currentTimeMillis();
         if (visible) {
-            // Игнорируем дубликаты. Если вдруг пришло другое приглашение — обновим текст, но останемся модальными.
-            if (!key.equals(lastInviteKey)) {
-                this.opponentName = n;
-                this.opponentToken = t;
-                this.roomCode = r;
-                this.lastInviteKey = key;
-                this.lastInviteAtMillis = now;
-                updateLocalizedTexts();
-            }
+            // Можно обновить текст (на случай другого ника), но input processor не трогаем
+            this.opponentName = opponentName;
+            this.opponentToken = opponentToken;
+            this.roomCode = roomCode;
+            updateLocalizedTexts();
             return;
         }
-
-        // Debounce одинаковых приглашений (часто сервер/сеть может продублировать пакет)
-        if (key.equals(lastInviteKey) && (now - lastInviteAtMillis) < 800L) {
+        // Доп. защита от дребезга одинакового инвайта
+        if (inviteKey.equals(lastInviteKey) && (now - lastShowAtMs) < 1200L) {
             return;
         }
+        lastInviteKey = inviteKey;
+        lastShowAtMs = now;
 
-        this.opponentName = n;
-        this.opponentToken = t;
-        this.roomCode = r;
+        this.opponentName = opponentName;
+        this.opponentToken = opponentToken;
+        this.roomCode = roomCode;
         this.visible = true;
-        this.lastInviteKey = key;
-        this.lastInviteAtMillis = now;
 
         updateLocalizedTexts();
 
-        // Обновляем позиции
+        // Позиция окна: ниже (удобнее нажимать, примерно на уровне кнопок MainMenu)
         popupX = (MainGame.VIRTUAL_WIDTH - popupWidth) / 2f;
-        popupY = (MainGame.VIRTUAL_HEIGHT - popupHeight) / 2f;
+        float desiredY = 80f;
+        popupY = desiredY;
 
-        // Позиции кнопок
+        // Кнопки
         float buttonWidth = popupWidth * 0.35f;
         float buttonHeight = 60f;
         float spacing = 20f;
         float totalWidth = buttonWidth * 2 + spacing;
         float startX = (MainGame.VIRTUAL_WIDTH - totalWidth) / 2f;
 
-        if (acceptButton != null) {
-            acceptButton.x = startX;
-            acceptButton.y = popupY + 80f;
-            acceptButton.width = buttonWidth;
-            acceptButton.height = buttonHeight;
-            acceptButton.isPressed = false;
-            acceptButton.isHovered = false;
-        }
-        if (declineButton != null) {
-            declineButton.x = startX + buttonWidth + spacing;
-            declineButton.y = popupY + 80f;
-            declineButton.width = buttonWidth;
-            declineButton.height = buttonHeight;
-            declineButton.isPressed = false;
-            declineButton.isHovered = false;
+        acceptButton.x = startX;
+        acceptButton.y = popupY + 80f;
+        acceptButton.width = buttonWidth;
+        acceptButton.height = buttonHeight;
+
+        declineButton.x = startX + buttonWidth + spacing;
+        declineButton.y = popupY + 80f;
+        declineButton.width = buttonWidth;
+        declineButton.height = buttonHeight;
+
+        // Сохраняем предыдущий обработчик ввода ОДИН раз
+        previousInputProcessor = Gdx.input.getInputProcessor();
+        if (previousInputProcessor == this) {
+            previousInputProcessor = null;
         }
 
-        // Сохраняем предыдущий обработчик ввода только один раз
-        InputProcessor current = Gdx.input.getInputProcessor();
-        if (current != this) {
-            previousInputProcessor = current;
-        }
-
-        // Делаем попап модальным
+        // Устанавливаем этот обработчик как активный
         Gdx.input.setInputProcessor(this);
 
         SoundManager.playButtonClick();
+
     }
 
     public void hide() {
-        // Уже скрыто — но если InputProcessor по ошибке остался на попапе, восстановим.
-        if (!visible) {
-            if (Gdx.input.getInputProcessor() == this) {
-                restoreInputProcessorSafely();
-            }
-            return;
-        }
-
         this.visible = false;
         this.opponentName = "";
         this.opponentToken = "";
         this.roomCode = "";
 
-        if (acceptButton != null) {
-            acceptButton.isPressed = false;
-            acceptButton.isHovered = false;
+        // Восстанавливаем предыдущий InputProcessor
+        if (previousInputProcessor != null && previousInputProcessor != this) {
+            Gdx.input.setInputProcessor(previousInputProcessor);
         }
-        if (declineButton != null) {
-            declineButton.isPressed = false;
-            declineButton.isHovered = false;
-        }
-
-        restoreInputProcessorSafely();
-    }
-
-    private void restoreInputProcessorSafely() {
-        InputProcessor restore = previousInputProcessor;
         previousInputProcessor = null;
-
-        if (restore != null && restore != this) {
-            Gdx.input.setInputProcessor(restore);
-            return;
-        }
-
-        // Fallback: вернем управление текущему экрану, если он InputProcessor
-        Screen currentScreen = game.getScreen();
-        if (currentScreen instanceof InputProcessor) {
-            Gdx.input.setInputProcessor((InputProcessor) currentScreen);
-        } else {
-            Gdx.input.setInputProcessor(null);
-        }
     }
 
     public boolean isVisible() {
@@ -349,7 +302,7 @@ public class InvitationPopup implements InputProcessor {
             return true;
         }
 
-        return true;
+        return false;
     }
 
     @Override
@@ -373,7 +326,7 @@ public class InvitationPopup implements InputProcessor {
 
         acceptButton.isPressed = false;
         declineButton.isPressed = false;
-        return true;
+        return false;
     }
 
     @Override
@@ -409,7 +362,6 @@ public class InvitationPopup implements InputProcessor {
     @Override public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
         acceptButton.isPressed = false;
         declineButton.isPressed = false;
-        return true;
+        return false;
     }
 }
- 

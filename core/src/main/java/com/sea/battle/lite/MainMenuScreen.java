@@ -149,14 +149,11 @@ public class MainMenuScreen implements Screen, InputProcessor {
         ensureShapesInitialized();
 
         Gdx.input.setInputProcessor(this);
-        // Если попап уже видим (например, пришел инвайт до перехода на экран) — делаем его модальным
-        InvitationPopup popup = InvitationPopup.getInstance(game);
-        if (popup.isVisible()) {
-            Gdx.input.setInputProcessor(popup);
-        }
         SoundManager.playBackgroundMusic();
         lastHoverSoundTime = TimeUtils.millis();
         updateButtonTexts();
+        // Подключаемся к серверу сразу в главном меню (для приглашений и статуса)
+        MultiplayerScreen.connectIfNeeded(game);
     }
 
     @Override
@@ -200,12 +197,14 @@ public class MainMenuScreen implements Screen, InputProcessor {
 
         drawButtons();
 
-        // Попап рисуем ПОСЛЕ всех кнопок/шейпов, чтобы он перекрывал всё меню
+
+        // Важно: попап рисуем ПОСЛЕ всех кнопок, чтобы он перекрывал меню
         if (popup.isVisible()) {
             batch.begin();
             popup.render(batch);
             batch.end();
         }
+
         AshParticleSystem.update(delta);
     }
 
@@ -570,4 +569,3 @@ public class MainMenuScreen implements Screen, InputProcessor {
         }
     }
 }
- 

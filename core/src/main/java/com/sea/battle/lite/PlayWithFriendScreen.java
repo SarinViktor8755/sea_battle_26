@@ -83,6 +83,9 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
     // Status line above connect button
     private float statusY;
 
+    // Popup modal sync flag
+    private boolean popupWasVisible = false;
+
     // Флаг для отслеживания инициализации
     private boolean initialized = false;
 
@@ -104,10 +107,10 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         lastLang = I18n.lang();
 
         // Create room (server returns: 104|XXXXXX)
+        // NOTE: If connection is not ready yet, command may fail; we'll try again in show().
         MultiplayerScreen.sendCommand("12");
 
-        // Не инициализируем shapes здесь, потому что RendererPool может быть еще не готов
-        // shapes будет инициализирован в show()
+        // shapes init is deferred to show()
     }
 
     private void ensureShapesInitialized() {
@@ -164,14 +167,52 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         backBtn.text = backText;
     }
 
+    /**
+     * Ensure InvitationPopup is truly modal:
+     * - drawn last (overlay over everything)
+     * - input routed to the popup while visible
+     * - underlying buttons don't animate/hover while popup is open
+     */
+    private void syncPopupModal(InvitationPopup popup) {
+        boolean vis = popup != null && popup.isVisible();
+
+        // Keep correct InputProcessor every frame (popup may appear asynchronously)
+        if (vis) {
+            if (Gdx.input.getInputProcessor() != popup) {
+                Gdx.input.setInputProcessor(popup);
+            }
+            // Prevent "hover/press" visuals under the overlay
+            if (connectBtn != null) { connectBtn.isPressed = false; connectBtn.isHovered = false; }
+            if (backBtn != null) { backBtn.isPressed = false; backBtn.isHovered = false; }
+            if (Gdx.app.getType() == Application.ApplicationType.Android) {
+                Gdx.input.setOnscreenKeyboardVisible(false);
+            }
+        } else {
+            // If popup just closed and it didn't restore the processor (or restored to popup), force back to screen
+            if (Gdx.input.getInputProcessor() == popup) {
+                Gdx.input.setInputProcessor(this);
+            }
+        }
+
+        popupWasVisible = vis;
+    }
+
+    private boolean isPopupVisible() {
+        InvitationPopup popup = InvitationPopup.getInstance(game);
+        return popup != null && popup.isVisible();
+    }
+
     @Override
     public void show() {
         Gdx.input.setInputProcessor(this);
-        // Если попап уже видим — оставляем его модальным
+
+        // If popup already visible — keep it modal
         InvitationPopup popup = InvitationPopup.getInstance(game);
-        if (popup.isVisible()) {
+        popupWasVisible = popup != null && popup.isVisible();
+        if (popupWasVisible) {
             Gdx.input.setInputProcessor(popup);
         }
+
         MultiplayerScreen.setSharedStatusMessage("");
 
         lastLang = I18n.lang();
@@ -181,11 +222,20 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         hadConnected = (st != null && "CONNECTED".equals(st.name()));
         returningToMp = false;
 
-        // Гарантируем инициализацию shapes
+        // Ensure shapes ready
         ensureShapesInitialized();
 
+        // Request (or create) room code only if we still don't have it and connection is ready.
+        if (myRoomCode == null || myRoomCode.trim().isEmpty()) {
+            MultiplayerScreen.ConnectionState st2 = MultiplayerScreen.getSharedConnectionState();
+            if (st2 != null && "CONNECTED".equals(st2.name())) {
+                MultiplayerScreen.sendCommand("12");
+            }
+        }
+
         if (Gdx.app.getType() == Application.ApplicationType.Android) {
-            Gdx.input.setOnscreenKeyboardVisible(true);
+            // Show keyboard only when popup is not visible
+            Gdx.input.setOnscreenKeyboardVisible(!popupWasVisible);
         }
 
         initialized = true;
@@ -193,7 +243,6 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
     @Override
     public void render(float delta) {
-        // Гарантируем инициализацию shapes перед использованием
         ensureShapesInitialized();
 
         pollNetwork();
@@ -205,12 +254,19 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
             updateLocalizedTexts();
         }
 
-        connectBtn.update(delta);
-        backBtn.update(delta);
-
-        // Обновляем окно приглашения
+        // Update popup first (may change visible state via internal animations)
         InvitationPopup popup = InvitationPopup.getInstance(game);
-        popup.update(delta);
+        if (popup != null) popup.update(delta);
+
+        // Keep popup modal while visible
+        syncPopupModal(popup);
+        boolean popupVisible = (popup != null && popup.isVisible());
+
+        // Update buttons ONLY when popup is not visible
+        if (!popupVisible) {
+            connectBtn.update(delta);
+            backBtn.update(delta);
+        }
 
         Gdx.gl.glClearColor(0.05f, 0.05f, 0.10f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
@@ -218,11 +274,11 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         viewport.apply();
         game.getBatch().setProjectionMatrix(game.getCamera().combined);
 
-        // Безопасная установка проекционной матрицы
         if (shapes != null) {
             shapes.setProjectionMatrix(game.getCamera().combined);
         }
 
+        // ===== Layer 1: background + texts + buttons (under popup) =====
         game.getBatch().begin();
 
         if (bgTex != null) {
@@ -251,7 +307,7 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
             drawCenteredFitWidthColored(font, st.text, statusY, scale, st.color, MainGame.VIRTUAL_WIDTH * 0.92f);
         }
 
-        // Buttons
+        // Buttons (under popup)
         drawTexturedButton(connectBtn);
         drawTexturedButton(backBtn);
         drawButtonText(connectBtn, 1.35f);
@@ -259,7 +315,7 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
         game.getBatch().end();
 
-        // Boxes - только если shapes инициализирован
+        // ===== Layer 2: boxes (under popup) =====
         if (shapes != null) {
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             for (int i = 0; i < CODE_LEN; i++) {
@@ -278,11 +334,12 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
             shapes.end();
         }
 
+        // ===== Layer 3: digits + popup ALWAYS LAST =====
         game.getBatch().begin();
         drawDigits();
 
-        // Рендерим окно приглашения поверх всего (если видимо)
-        if (popup.isVisible()) {
+        if (popupVisible) {
+            // IMPORTANT: draw popup last so it covers everything (including menu buttons)
             popup.render(game.getBatch());
         }
 
@@ -300,7 +357,6 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
             this.color = color;
             this.isError = isError;
         }
-
     }
 
     private StatusLine resolveStatusLine() {
@@ -490,7 +546,7 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
                 try { opponentName = Base64Coder.decodeString(oppB64); }
                 catch (Exception e) { opponentName = "Opponent"; }
 
-                // REQUIRED by you: if oppReady==1 -> go placement screen
+                // REQUIRED: if oppReady==1 -> go placement screen
                 if (oppReady == 1) {
                     String room = (lastJoinRoom != null && !lastJoinRoom.trim().isEmpty())
                         ? lastJoinRoom.trim()
@@ -502,12 +558,10 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
                         Gdx.input.setOnscreenKeyboardVisible(false);
                     }
 
-                    // Use room as matchId
                     game.setScreenWithTransition(new MultiplayerShipPlacementScreen(game, room, opponentName, 60));
                     return;
                 }
 
-                // else: just ignore or keep status
                 MultiplayerScreen.setSharedStatusMessage("");
                 return;
             }
@@ -575,7 +629,7 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
             return;
         }
         String room = getEnteredCode();
-        lastJoinRoom = room; // NEW: remember
+        lastJoinRoom = room;
 
         MultiplayerScreen.sendCommand("JOIN|" + room);
 
@@ -623,6 +677,8 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
     @Override
     public boolean keyDown(int keycode) {
+        if (isPopupVisible()) return false;
+
         if (keycode == Input.Keys.BACKSPACE || keycode == Input.Keys.DEL) {
             backspace();
             return true;
@@ -645,6 +701,8 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
     @Override
     public boolean keyTyped(char character) {
+        if (isPopupVisible()) return false;
+
         if (character >= '0' && character <= '9') {
             inputDigit(character);
             return true;
@@ -658,6 +716,7 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
     @Override
     public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+        if (isPopupVisible()) return false;
         if (pointer > 0) return false;
 
         touch.set(screenX, screenY, 0);
@@ -678,6 +737,7 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
     @Override
     public boolean touchUp(int screenX, int screenY, int pointer, int button) {
+        if (isPopupVisible()) return false;
         if (pointer > 0) return false;
 
         touch.set(screenX, screenY, 0);
@@ -730,14 +790,11 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
     @Override
     public void dispose() {
         // НЕ очищаем shapes здесь, очищаем только в RendererPool.dispose()
-        // Просто устанавливаем в null
         shapes = null;
         initialized = false;
 
-        // Убедимся, что клавиатура скрыта
         if (Gdx.app.getType() == Application.ApplicationType.Android) {
             Gdx.input.setOnscreenKeyboardVisible(false);
         }
     }
 }
- 
