@@ -662,6 +662,20 @@ public class MultiplayerScreen implements Screen, InputProcessor {
             return;
         }
 
+        if (code == NetCmd.S_ROOM_ID) { // S_ROOM_ID должен быть равен 104
+            String roomId = (parts.length >= 2) ? parts[1] : "";
+
+            // Сохраняем номер комнаты
+            staticRoomCode = roomId;
+
+            // Также сохраняем для других экранов
+            setPendingRoomId(roomId);
+
+            // Обновляем статусное сообщение
+            staticStatusMessage = line;
+            return;
+        }
+
         if (code == NetCmd.S_INVIDE) { // Приглашение от другого игрока
             // Формат: 301|<b64(opponentName)>|<b64(opponentToken)>|<roomCode>
             if (parts.length >= 4) {
@@ -979,6 +993,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
                 c = Color.GREEN;
                 text = I18n.t("mp.conn.connected");
 
+                // Используем сохраненный номер комнаты
                 String codeStr = (staticRoomCode == null || staticRoomCode.isEmpty()) ? "......" : staticRoomCode;
                 String fmt = I18n.t("mp.conn.number");
                 if (fmt == null || fmt.trim().isEmpty() || fmt.equals("mp.conn.number")) {

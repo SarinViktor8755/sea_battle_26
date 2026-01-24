@@ -45,7 +45,7 @@ public class SoundManager implements Disposable {
 
             // Если backgroundMusic загружается как Sound, нужно переделать
             // Временно отключаем фондовую музыку или используем Sound
-            backgroundMusic = Gdx.audio.newMusic(Gdx.files.internal("music/background.mp3"));
+            backgroundMusic = Gdx.audio.newMusic(Gdx.files.internal("music_ost.mp3"));
 
             if (backgroundMusic != null) {
                 backgroundMusic.setLooping(true);
