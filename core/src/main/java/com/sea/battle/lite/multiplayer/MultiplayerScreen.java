@@ -26,6 +26,7 @@ import com.sea.battle.lite.service.AshParticleSystem;
 import com.sea.battle.lite.service.I18n;
 import com.sea.battle.lite.service.NetCmd;
 import com.sea.battle.lite.service.NetDebug;
+import com.sea.battle.lite.service.NetworkManager;
 import com.sea.battle.lite.service.PreferencesManager;
 import com.sea.battle.lite.service.RendererPool;
 import com.sea.battle.lite.service.SimpleButton;
@@ -719,6 +720,9 @@ public class MultiplayerScreen implements Screen, InputProcessor {
 
         // legacy heartbeat
         if ("pong".equalsIgnoreCase(line)) return;
+
+        // Forward ALL incoming protocol lines to NetworkManager dispatcher (single shared socket).
+        try { NetworkManager.ingestLine(line); } catch (Throwable ignored) {}
 
         // numeric protocol (pipe-separated)
         // Examples:

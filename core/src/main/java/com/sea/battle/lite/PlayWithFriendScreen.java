@@ -17,6 +17,8 @@ import com.badlogic.gdx.utils.viewport.Viewport;
 import com.sea.battle.lite.multiplayer.InvitationPopup;
 import com.sea.battle.lite.multiplayer.MultiplayerScreen;
 import com.sea.battle.lite.multiplayer.MultiplayerShipPlacementScreen;
+import com.sea.battle.lite.ship_placement.ShipPlacementScreen;
+import com.sea.battle.lite.multiplayer.MultiplayerShipBattleScreen;
 import com.sea.battle.lite.service.AssetManager;
 import com.sea.battle.lite.service.I18n;
 import com.sea.battle.lite.service.RendererPool;
@@ -85,6 +87,18 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
     // Popup modal sync flag
     private boolean popupWasVisible = false;
+
+
+    // Friend lobby / readiness state (for test server / friend rooms)
+    private boolean joinPending = false;       // JOIN sent, waiting for 106/201
+    private boolean inFriendRoom = false;      // confirmed in room (106/201)
+    private boolean youReadyToFight = false;   // from 201 (your placement sent)
+    private boolean opponentReadyToFight = false; // from 201 or 800
+    private boolean opponentLeft = false;      // from 802
+    private boolean battleStartedHere = false; // received 202 while still on this screen
+
+    private String joinedRoomCode = "";        // room we are in (from 106 or entered code)
+    private String currentOpponentName = "";   // decoded opponent name
 
     // Флаг для отслеживания инициализации
     private boolean initialized = false;
@@ -155,7 +169,11 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
     }
 
     private void updateLocalizedTexts() {
-        connectBtn.text = tOr("mp.friend.connect", isRu() ? "ПОДКЛЮЧИТЬСЯ" : "CONNECT");
+        if (inFriendRoom && !opponentLeft) {
+            connectBtn.text = tOr("mp.friend.ready_btn", isRu() ? "ГОТОВ К БОЮ" : "READY TO FIGHT");
+        } else {
+            connectBtn.text = tOr("mp.friend.connect", isRu() ? "ПОДКЛЮЧИТЬСЯ" : "CONNECT");
+        }
 
         String backText = I18n.t("mp.btn.back_to_mp");
         if (backText == null || backText.trim().isEmpty() || backText.trim().equals("mp.btn.back_to_mp")) {
@@ -307,6 +325,33 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
             drawCenteredFitWidthColored(font, st.text, statusY, scale, st.color, MainGame.VIRTUAL_WIDTH * 0.92f);
         }
 
+
+        // Friend readiness / opponent state (lobby-like feedback for test server)
+        if (System.currentTimeMillis() >= statusOverrideUntilMs) {
+            if (joinPending || inFriendRoom || opponentLeft) {
+                float y1 = statusY + 80f;
+                float y2 = statusY + 40f;
+
+                String youTxt = youReadyToFight
+                    ? tOr("mp.friend.you_ready", isRu() ? "ГОТОВ К БОЮ" : "READY TO FIGHT")
+                    : tOr("mp.friend.you_not_ready", isRu() ? "НЕ ГОТОВ" : "NOT READY");
+
+                drawCenteredFitWidthColored(font, youTxt, y1, STATUS_OK_SCALE,
+                    youReadyToFight ? GREEN : Color.LIGHT_GRAY, MainGame.VIRTUAL_WIDTH * 0.92f);
+
+                String oppTxt;
+                if (opponentLeft) {
+                    oppTxt = tOr("mp.friend.opp_left", isRu() ? "Соперник отключился" : "OPPONENT DISCONNECTED");
+                } else if (opponentReadyToFight) {
+                    oppTxt = tOr("mp.friend.opp_ready", isRu() ? "Соперник готов" : "OPPONENT READY");
+                } else {
+                    oppTxt = tOr("mp.friend.opp_preparing", isRu() ? "Соперник готовится" : "OPPONENT PREPARING");
+                }
+
+                Color oc = opponentLeft ? RED : (opponentReadyToFight ? GREEN : Color.LIGHT_GRAY);
+                drawCenteredFitWidthColored(font, oppTxt, y2, STATUS_OK_SCALE, oc, MainGame.VIRTUAL_WIDTH * 0.92f);
+            }
+        }
         // Buttons (under popup)
         drawTexturedButton(connectBtn);
         drawTexturedButton(backBtn);
@@ -529,69 +574,143 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
             else if (code.contains("room_full")) showStatusOverride("mp.friend.status.room_full", 4000L);
             else showStatusOverride("mp.friend.status.invalid", 3000L);
 
+            // Reset lobby state on JOIN error
+            joinPending = false;
+            inFriendRoom = false;
+            opponentLeft = false;
+            opponentReadyToFight = false;
+            youReadyToFight = false;
+            battleStartedHere = false;
+            updateLocalizedTexts();
+
             MultiplayerScreen.setSharedStatusMessage("");
             return;
         }
 
-        // NEW: 201|yourReady|oppReady|b64OppName
+        // 201|yourReady|oppReady|b64OppName  — readiness status (placement)
         if (line.startsWith("201|")) {
             String[] p = line.split("\\|");
             // expected: 201|0|1|QUk=
             if (p.length >= 4) {
-                int yourReady = safeParseInt(p[1], 0);
-                int oppReady  = safeParseInt(p[2], 0);
+                youReadyToFight = safeParseInt(p[1], 0) == 1;
+                opponentReadyToFight = safeParseInt(p[2], 0) == 1;
                 String oppB64 = p[3].trim();
 
-                String opponentName;
-                try { opponentName = Base64Coder.decodeString(oppB64); }
-                catch (Exception e) { opponentName = "Opponent"; }
+                try { currentOpponentName = Base64Coder.decodeString(oppB64); }
+                catch (Exception ignored) { /* keep previous */ }
 
-                // REQUIRED: if oppReady==1 -> go placement screen
-                if (oppReady == 1) {
-                    String room = (lastJoinRoom != null && !lastJoinRoom.trim().isEmpty())
-                        ? lastJoinRoom.trim()
-                        : (myRoomCode != null ? myRoomCode.trim() : "");
-
-                    MultiplayerScreen.setSharedStatusMessage("");
-
-                    if (Gdx.app.getType() == Application.ApplicationType.Android) {
-                        Gdx.input.setOnscreenKeyboardVisible(false);
-                    }
-
-                    game.setScreenWithTransition(new MultiplayerShipPlacementScreen(game, room, opponentName, 60));
-                    return;
+                if (currentOpponentName == null) currentOpponentName = "";
+                if (joinedRoomCode == null || joinedRoomCode.trim().isEmpty()) {
+                    joinedRoomCode = (lastJoinRoom == null) ? "" : lastJoinRoom.trim();
                 }
 
+                joinPending = false;
+                inFriendRoom = true;
+                opponentLeft = false;
+
+                updateLocalizedTexts();
+
+                // Requirement: after successful JOIN, immediately proceed to ship placement screen.
+                openPlacementScreen();
                 MultiplayerScreen.setSharedStatusMessage("");
                 return;
             }
+        }
 
+        // 800|b64(oppName) — opponent finished placement (some servers use this)
+        if (line.startsWith("800|")) {
+            String[] p = line.split("\\|");
+            if (p.length >= 2) {
+                try { currentOpponentName = Base64Coder.decodeString(p[1].trim()); }
+                catch (Exception ignored) {}
+                opponentReadyToFight = true;
+                joinPending = false;
+                inFriendRoom = true;
+                opponentLeft = false;
+                updateLocalizedTexts();
+
+                // Requirement: after successful JOIN, immediately proceed to ship placement screen.
+                openPlacementScreen();
+                MultiplayerScreen.setSharedStatusMessage("");
+                return;
+            }
+        }
+
+        // 802|b64(oppName) — opponent disconnected
+        if (line.startsWith("802|")) {
+            String[] p = line.split("\\|");
+            if (p.length >= 2) {
+                try { currentOpponentName = Base64Coder.decodeString(p[1].trim()); }
+                catch (Exception ignored) {}
+            }
+            opponentLeft = true;
+            opponentReadyToFight = false;
+            youReadyToFight = false;
+            battleStartedHere = false;
+            joinPending = false;
+            inFriendRoom = false;
+
+            updateLocalizedTexts();
             MultiplayerScreen.setSharedStatusMessage("");
             return;
         }
 
-        // 106|b64Name|ROOM -> paired (also support this)
+        // 202|yourTurn|b64(oppName) — battle started (may arrive while still on this screen)
+        if (line.startsWith("202|")) {
+            String[] p = line.split("\\|");
+            boolean yourTurn = (p.length >= 2) && "1".equals(p[1].trim());
+            if (p.length >= 3) {
+                try { currentOpponentName = Base64Coder.decodeString(p[2].trim()); }
+                catch (Exception ignored) {}
+            }
+
+            joinPending = false;
+            inFriendRoom = true;
+            opponentLeft = false;
+            battleStartedHere = true;
+
+            MultiplayerScreen.setSharedStatusMessage("");
+
+            // Start battle ONLY if we have a saved placement; otherwise go to placement screen.
+            try {
+                if (ShipPlacementScreen.hasSavedPlacement()) {
+                    String name = (currentOpponentName == null || currentOpponentName.trim().isEmpty())
+                        ? "Opponent"
+                        : currentOpponentName.trim();
+                    game.setScreenWithTransition(new MultiplayerShipBattleScreen(game, name, yourTurn));
+                } else {
+                    // No placement yet - open placement screen so user can arrange ships
+                    openPlacementScreen();
+                }
+            } catch (Throwable t) {
+                // fallback - safest: go to placement screen
+                openPlacementScreen();
+            }
+            return;
+        }
+
+        // 106|b64Name|ROOM -> paired / joined room
         if (line.startsWith("106|")) {
             String[] p = line.split("\\|");
             if (p.length >= 3) {
                 String oppNameB64 = p[1].trim();
                 String room = p[2].trim();
 
-                String opponentName;
-                try { opponentName = Base64Coder.decodeString(oppNameB64); }
-                catch (Exception e) { opponentName = "Opponent"; }
+                try { currentOpponentName = Base64Coder.decodeString(oppNameB64); }
+                catch (Exception ignored) { /* keep previous */ }
 
+                joinedRoomCode = room;
+                joinPending = false;
+                inFriendRoom = true;
+                opponentLeft = false;
+
+                updateLocalizedTexts();
+
+                // Requirement: if room exists and pairing succeeded, go directly to placement.
+                openPlacementScreen();
                 MultiplayerScreen.setSharedStatusMessage("");
-
-                if (Gdx.app.getType() == Application.ApplicationType.Android) {
-                    Gdx.input.setOnscreenKeyboardVisible(false);
-                }
-
-                game.setScreenWithTransition(new MultiplayerShipPlacementScreen(game, room, opponentName, 60));
-            } else {
-                MultiplayerScreen.setSharedStatusMessage("");
+                return;
             }
-            return;
         }
 
         // Fallback: raw text error tokens
@@ -628,14 +747,43 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
             showStatusOverride("mp.friend.status.invalid", 3000L);
             return;
         }
+
         String room = getEnteredCode();
         lastJoinRoom = room;
+
+        // Reset friend lobby state
+        joinedRoomCode = room;
+        currentOpponentName = "";
+        youReadyToFight = false;
+        opponentReadyToFight = false;
+        opponentLeft = false;
+        battleStartedHere = false;
+
+        // We sent JOIN and are waiting for 106/201
+        inFriendRoom = false;
+        joinPending = true;
+        updateLocalizedTexts();
 
         MultiplayerScreen.sendCommand("JOIN|" + room);
 
         if (Gdx.app.getType() == Application.ApplicationType.Android) {
             Gdx.input.setOnscreenKeyboardVisible(false);
         }
+    }
+
+    private void openPlacementScreen() {
+        String room = (joinedRoomCode == null) ? "" : joinedRoomCode.trim();
+        if (room.isEmpty()) room = (lastJoinRoom == null) ? "" : lastJoinRoom.trim();
+        if (room.isEmpty()) room = (myRoomCode == null) ? "" : myRoomCode.trim();
+
+        String opp = (currentOpponentName == null) ? "" : currentOpponentName.trim();
+        if (opp.isEmpty()) opp = "Opponent";
+
+        if (Gdx.app.getType() == Application.ApplicationType.Android) {
+            Gdx.input.setOnscreenKeyboardVisible(false);
+        }
+
+        game.setScreenWithTransition(new MultiplayerShipPlacementScreen(game, room, opp, 60));
     }
 
     private void inputDigit(char d) {
@@ -684,7 +832,11 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
             return true;
         }
         if (keycode == Input.Keys.ENTER) {
-            connectByCode();
+            if (inFriendRoom && !opponentLeft) {
+                openPlacementScreen();
+            } else {
+                connectByCode();
+            }
             return true;
         }
         if (keycode == Input.Keys.ESCAPE || keycode == Input.Keys.BACK) {
@@ -745,7 +897,12 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
         if (connectBtn.isPressed && connectBtn.contains(touch.x, touch.y)) {
             connectBtn.isPressed = false;
-            connectByCode();
+
+            if (inFriendRoom && !opponentLeft) {
+                openPlacementScreen();
+            } else {
+                connectByCode();
+            }
             return true;
         }
 
