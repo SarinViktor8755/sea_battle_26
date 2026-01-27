@@ -167,6 +167,9 @@ public class MultiplayerShipBattleScreen implements Screen {
         game_match.getOpponentField().clear_field();
         game_match.getOpponentField().getShips().clear();
 
+
+        // Init statistics baseline (opponent ships list may be empty => default fleet)
+        stats.initializeShips(game_match.getPlayerField(), game_match.getOpponentField());
         // Build UI, compute layout, create renderer/input
         buildUi();
         computeFieldSizeForUi();
@@ -207,6 +210,7 @@ public class MultiplayerShipBattleScreen implements Screen {
                 statisticsAnimFinished = false;
                 statisticsVisibleTimer = 0f;
                 stats.setPlayerWon(youWin);
+                stats.updateFinalStats(game_match.getPlayerField(), game_match.getOpponentField());
 });
         });
 
@@ -240,19 +244,27 @@ public class MultiplayerShipBattleScreen implements Screen {
         // Update turn first
         this.myTurn = yourTurnNow;
 
+        final String r = (result == null) ? "" : result.trim().toLowerCase();
+        final boolean isHit = !"miss".equals(r);
+
+        // Statistics (must be recorded for overlay)
+        if (youAreShooter) stats.recordPlayerShot(isHit);
+        else stats.recordOpponentShot(isHit);
+
         // Apply to correct field
         if (youAreShooter) {
-            applyResultToField(game_match.getOpponentField(), rowY, colX, result);
-            updateScoreFromResult(true, result);
-            playParticlesAndSounds(game_match.getOpponentField(), rowY, colX, result);
+            applyResultToField(game_match.getOpponentField(), rowY, colX, r, shipLen);
+            updateScoreFromResult(true, r);
+            playParticlesAndSounds(game_match.getOpponentField(), rowY, colX, r);
         } else {
-            applyResultToField(game_match.getPlayerField(), rowY, colX, result);
-            updateScoreFromResult(false, result);
-            playParticlesAndSounds(game_match.getPlayerField(), rowY, colX, result);
+            applyResultToField(game_match.getPlayerField(), rowY, colX, r, shipLen);
+            updateScoreFromResult(false, r);
+            playParticlesAndSounds(game_match.getPlayerField(), rowY, colX, r);
         }
 
         updateLocalizedTexts();
     }
+
 
     private void updateScoreFromResult(boolean shooterIsYou, String result) {
         if (result == null) return;
@@ -297,24 +309,100 @@ public class MultiplayerShipBattleScreen implements Screen {
         }
     }
 
-    private void applyResultToField(Field field, int row, int col, String result) {
+    private void applyResultToField(Field field, int row, int col, String rLower, int shipLen) {
+        if (field == null) return;
         Cell[][] m = field.getField_matrix();
         if (m == null) return;
         if (row < 0 || row >= 10 || col < 0 || col >= 10) return;
 
-        if (result == null) return;
-        String r = result.trim().toLowerCase();
+        if (rLower == null) return;
+        String r = rLower.trim().toLowerCase();
+
+        // Ignore if already opened (server can resend)
+        byte tip = m[row][col].getTip();
+        if (tip == CELL_TYPE.OPEN_FREE || tip == CELL_TYPE.OPEN_WOUND || tip == CELL_TYPE.OPEN_DEATH) {
+            // Still run auto-completion to keep diagonals/water consistent
+            field.search_dead_ships();
+            field.auto_completion_the_card();
+            return;
+        }
 
         if ("miss".equals(r)) {
             m[row][col].setTip(CELL_TYPE.OPEN_FREE);
-        } else if ("hit".equals(r) || "sunk".equals(r) || "win".equals(r) || "lose".equals(r)) {
-            if ("sunk".equals(r) || "win".equals(r) || "lose".equals(r)) {
-                m[row][col].setTip(CELL_TYPE.OPEN_DEATH);
-            } else {
-                m[row][col].setTip(CELL_TYPE.OPEN_WOUND);
-            }
+
+        } else if ("hit".equals(r)) {
+            m[row][col].setTip(CELL_TYPE.OPEN_WOUND);
+
+        } else if ("sunk".equals(r) || "win".equals(r) || "lose".equals(r)) {
+            // Server says ship is destroyed: mark all connected WOUND/DEATH cells as DEATH
+            m[row][col].setTip(CELL_TYPE.OPEN_DEATH);
+            markSunkShipCells(field, row, col, shipLen);
+
+        } else {
+            // unknown token -> do nothing
         }
+
+        // IMPORTANT: replicate BattleScreen behaviour (diagonals + water around destroyed ships)
+        field.search_dead_ships();
+        field.auto_completion_the_card();
     }
+
+    /**
+     * Marks all cells of a sunk ship as OPEN_DEATH, so that auto_completion_the_card()
+     * can place crosses around the whole ship (as in single-player).
+     *
+     * Works even for opponentField where ship list is empty: it uses only OPEN_WOUND/OPEN_DEATH cluster.
+     */
+    private void markSunkShipCells(Field field, int row, int col, int shipLen) {
+        if (field == null) return;
+        Cell[][] m = field.getField_matrix();
+        if (m == null) return;
+
+        tempShipCellsPool.clear();
+        findDestroyedShipCells(row, col, field, tempShipCellsPool);
+
+        // Fallback: at least current cell
+        if (tempShipCellsPool.isEmpty()) {
+            tempShipCellsPool.add(new int[]{row, col});
+        }
+
+        // If we have length but detected fewer cells, try to expand by walking from each cell
+        // through OPEN_WOUND/OPEN_DEATH neighbors (safety for edge cases).
+        if (shipLen > 0 && tempShipCellsPool.size() < shipLen) {
+            boolean changed;
+            do {
+                changed = false;
+                for (int k = 0; k < tempShipCellsPool.size(); k++) {
+                    int[] p = tempShipCellsPool.get(k);
+                    int pr = p[0], pc = p[1];
+                    int[][] dirs = {{1,0},{-1,0},{0,1},{0,-1}};
+                    for (int[] d : dirs) {
+                        int nr = pr + d[0], nc = pc + d[1];
+                        if (nr < 0 || nr >= 10 || nc < 0 || nc >= 10) continue;
+                        byte t = m[nr][nc].getTip();
+                        if (t == CELL_TYPE.OPEN_WOUND || t == CELL_TYPE.OPEN_DEATH) {
+                            boolean exists = false;
+                            for (int[] e : tempShipCellsPool) {
+                                if (e[0] == nr && e[1] == nc) { exists = true; break; }
+                            }
+                            if (!exists) {
+                                tempShipCellsPool.add(new int[]{nr, nc});
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+            } while (changed && tempShipCellsPool.size() < shipLen);
+        }
+
+        for (int[] p : tempShipCellsPool) {
+            int rr = p[0], cc = p[1];
+            if (rr < 0 || rr >= 10 || cc < 0 || cc >= 10) continue;
+            m[rr][cc].setTip(CELL_TYPE.OPEN_DEATH);
+        }
+        tempShipCellsPool.clear();
+    }
+
 
     // Copy of BattleScreen explosion helper (adapted for swapped fields)
     private void addExplosionFromShipCells(int row, int col, Field field) {
@@ -742,16 +830,6 @@ public class MultiplayerShipBattleScreen implements Screen {
         game.setScreenWithTransition(new MainMenuScreen(game));
     }
 
-    /**
-     * Continue behaviour after the match ends.
-     *
-     * In multiplayer testing flow we return to the MainMenu (safe default). If you later add
-     * a dedicated multiplayer lobby screen, you can switch the target screen here.
-     */
-    private void handleContinueClick() {
-        returnToMenu();
-    }
-
     // ===== Render =====
     @Override
     public void render(float delta) {
@@ -867,6 +945,18 @@ public class MultiplayerShipBattleScreen implements Screen {
         if (batch != null) {
             batch.setColor(Color.WHITE);
             batch.setShader(null);
+        }
+    }
+
+
+    // Called when user taps/clicks after game finished and statistics can be closed.
+    private void handleContinueClick() {
+        // For now, return to main menu (same safe behavior as single-player).
+        try {
+            game.setScreenWithTransition(new MainMenuScreen(game));
+        } catch (Throwable ignored) {
+            // fallback: setScreen directly if transition helper not available
+            game.setScreen(new MainMenuScreen(game));
         }
     }
 

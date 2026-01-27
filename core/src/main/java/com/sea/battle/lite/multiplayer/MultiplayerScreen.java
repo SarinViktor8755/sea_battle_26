@@ -208,7 +208,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     // Source of truth for defaults
 // Единственный источник адреса сервера (НЕ дублировать в других классах)
     //public static volatile String SERVER_HOST =\ "194.87.102.229";
-    public static volatile String SERVER_HOST = "127.0.0.1";
+    public static volatile String SERVER_HOST = "192.168.250.88";
     public static volatile int SERVER_PORT = 442;
 
     // (опционально) удобные геттеры/сеттеры
