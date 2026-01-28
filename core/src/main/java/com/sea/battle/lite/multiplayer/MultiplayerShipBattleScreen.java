@@ -27,7 +27,6 @@ import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
 import com.sea.battle.lite.MainGame;
-import com.sea.battle.lite.MainMenuScreen;
 import com.sea.battle.lite.battleScreen.GameStatistics;
 import com.sea.battle.lite.battleScreen.Game_match;
 import com.sea.battle.lite.playing_field.CELL_TYPE;
@@ -211,7 +210,7 @@ public class MultiplayerShipBattleScreen implements Screen {
                 statisticsVisibleTimer = 0f;
                 stats.setPlayerWon(youWin);
                 stats.updateFinalStats(game_match.getPlayerField(), game_match.getOpponentField());
-});
+            });
         });
 
         NetworkManager.setOnDisconnected(reason -> {
@@ -825,9 +824,28 @@ public class MultiplayerShipBattleScreen implements Screen {
     }
 
     private void returnToMenu() {
-        SoundManager.playButtonClick();
+        // В multiplayer после боя/выхода из боя возвращаемся в комнату (экран расстановки),
+        // чтобы можно было сыграть снова с тем же соперником.
+        returnToRoom(true);
+    }
+
+    private void returnToRoom(boolean playSound) {
+        if (playSound) {
+            SoundManager.playButtonClick();
+        }
+
+        // ВАЖНО: не посылаем LEAVE — остаёмся в той же комнате.
         hide();
-        game.setScreenWithTransition(new MainMenuScreen(game));
+
+        String room = NetworkManager.getCurrentRoomCode();
+        String opp = NetworkManager.getOpponentName();
+        if (opp == null || opp.trim().isEmpty()) opp = opponentName;
+
+        try {
+            game.setScreenWithTransition(new MultiplayerShipPlacementScreen(game, room, opp, 60));
+        } catch (Throwable ignored) {
+            game.setScreen(new MultiplayerShipPlacementScreen(game, room, opp, 60));
+        }
     }
 
     // ===== Render =====
@@ -951,13 +969,9 @@ public class MultiplayerShipBattleScreen implements Screen {
 
     // Called when user taps/clicks after game finished and statistics can be closed.
     private void handleContinueClick() {
-        // For now, return to main menu (same safe behavior as single-player).
-        try {
-            game.setScreenWithTransition(new MainMenuScreen(game));
-        } catch (Throwable ignored) {
-            // fallback: setScreen directly if transition helper not available
-            game.setScreen(new MainMenuScreen(game));
-        }
+        // После завершения сетевой игры возвращаемся в "комнату" (расстановка),
+        // чтобы продолжить с тем же игроком (реванш/новая партия).
+        returnToRoom(false);
     }
 
 }
