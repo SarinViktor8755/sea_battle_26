@@ -1,7 +1,9 @@
+
 package com.sea.battle.lite;
 
 import com.badlogic.gdx.Application;
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Preferences;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.Screen;
@@ -27,6 +29,53 @@ import com.sea.battle.lite.service.SimpleButton;
 public class PlayWithFriendScreen implements Screen, InputProcessor {
 
     private static final int CODE_LEN = 6;
+
+    private static final String PREFS_NAME = "sea_battle_prefs";
+    private static final String PREF_LAST_FRIEND_CODE = "pwf_last_friend_code";
+
+    private void loadSavedFriendCode() {
+        try {
+            Preferences p = Gdx.app.getPreferences(PREFS_NAME);
+            String s = p.getString(PREF_LAST_FRIEND_CODE, "");
+            if (s == null) s = "";
+            // Accept either exact 6 chars (with '_' placeholders) or a shorter pure-digit string
+            for (int i = 0; i < CODE_LEN; i++) digits[i] = '\0';
+
+            if (s.length() == CODE_LEN) {
+                for (int i = 0; i < CODE_LEN; i++) {
+                    char c = s.charAt(i);
+                    if (c >= '0' && c <= '9') digits[i] = c;
+                }
+            } else {
+                int n = Math.min(s.length(), CODE_LEN);
+                for (int i = 0; i < n; i++) {
+                    char c = s.charAt(i);
+                    if (c >= '0' && c <= '9') digits[i] = c;
+                    else break;
+                }
+            }
+
+            cursor = 0;
+            while (cursor < CODE_LEN && digits[cursor] != '\0') cursor++;
+            if (cursor >= CODE_LEN) cursor = CODE_LEN - 1;
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void saveFriendCode() {
+        try {
+            Preferences p = Gdx.app.getPreferences(PREFS_NAME);
+            StringBuilder sb = new StringBuilder(CODE_LEN);
+            for (int i = 0; i < CODE_LEN; i++) {
+                char c = digits[i];
+                sb.append((c >= '0' && c <= '9') ? c : '_');
+            }
+            p.putString(PREF_LAST_FRIEND_CODE, sb.toString());
+            p.flush();
+        } catch (Throwable ignored) {
+        }
+    }
+
 
     // Colors
     private static final Color GREEN = new Color(0.20f, 1.00f, 0.25f, 1f);
@@ -161,8 +210,17 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         float total = CODE_LEN * boxW + (CODE_LEN - 1) * boxGap;
         boxStartX = MainGame.VIRTUAL_WIDTH / 2f - total / 2f;
 
-        // Boxes above buttons
-        boxY = connectBtn.y + connectBtn.height + 140f;
+        // Boxes under "Your room" line
+        float yRoomLine = MainGame.VIRTUAL_HEIGHT - 210f;
+
+        // хотим boxes сразу под "Ваш номер комнаты"
+        float desiredBoxY = yRoomLine - boxH - 90f; // 90f подбери под вкус (отступ вниз)
+
+// но boxes не должны наехать на кнопку CONNECT
+        float minBoxY = connectBtn.y + connectBtn.height + 80f;
+
+        boxY = Math.max(minBoxY, desiredBoxY);
+
 
         // Status line above connect button
         statusY = connectBtn.y + connectBtn.height + 35f;
@@ -223,6 +281,8 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
     @Override
     public void show() {
         Gdx.input.setInputProcessor(this);
+
+        loadSavedFriendCode();
 
         // If popup already visible — keep it modal
         InvitationPopup popup = InvitationPopup.getInstance(game);
@@ -306,16 +366,16 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         // Your room line
         String yourLabel = tOr("mp.friend.your_room_label", isRu() ? "Ваш номер комнаты:" : "Your room code:");
         String codeToShow = (myRoomCode == null || myRoomCode.trim().isEmpty())
-            ? tOr("mp.friend.your_room_wait", "...")
-            : myRoomCode.trim();
+                ? tOr("mp.friend.your_room_wait", "...")
+                : myRoomCode.trim();
         String yourLine = yourLabel + " " + codeToShow;
         float yRoomLine = MainGame.VIRTUAL_HEIGHT - 210f;
         drawCenteredFitWidthColored(titleFont, yourLine, yRoomLine, TITLE_SCALE, GREEN, MainGame.VIRTUAL_WIDTH * 0.92f);
 
         // Label above boxes
         String friendLabel = tOr("mp.friend.friend_room_label",
-            isRu() ? "КОД КОМНАТЫ ДРУГА" : "FRIEND ROOM CODE");
-        float yFriend = boxY + boxH + 65f;
+                isRu() ? "КОД КОМНАТЫ ДРУГА" : "FRIEND ROOM CODE");
+        float yFriend = boxY + boxH + 40f;
         drawCenteredFitWidthColored(titleFont, friendLabel, yFriend, LABEL_SCALE, GREEN, MainGame.VIRTUAL_WIDTH * 0.92f);
 
         // Status above connect button
@@ -333,11 +393,11 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
                 float y2 = statusY + 40f;
 
                 String youTxt = youReadyToFight
-                    ? tOr("mp.friend.you_ready", isRu() ? "ГОТОВ К БОЮ" : "READY TO FIGHT")
-                    : tOr("mp.friend.you_not_ready", isRu() ? "НЕ ГОТОВ" : "NOT READY");
+                        ? tOr("mp.friend.you_ready", isRu() ? "ГОТОВ К БОЮ" : "READY TO FIGHT")
+                        : tOr("mp.friend.you_not_ready", isRu() ? "НЕ ГОТОВ" : "NOT READY");
 
                 drawCenteredFitWidthColored(font, youTxt, y1, STATUS_OK_SCALE,
-                    youReadyToFight ? GREEN : Color.LIGHT_GRAY, MainGame.VIRTUAL_WIDTH * 0.92f);
+                        youReadyToFight ? GREEN : Color.LIGHT_GRAY, MainGame.VIRTUAL_WIDTH * 0.92f);
 
                 String oppTxt;
                 if (opponentLeft) {
@@ -417,7 +477,7 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
         String name = (st == null) ? "" : st.name();
         if ("CONNECTED".equals(name)) {
             return new StatusLine(tOr("mp.friend.status.connected",
-                isRu() ? "Подключено к серверу" : "CONNECTED TO SERVER"), GREEN, false);
+                    isRu() ? "Подключено к серверу" : "CONNECTED TO SERVER"), GREEN, false);
         }
 
         return new StatusLine("", Color.WHITE, false);
@@ -675,8 +735,8 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
             try {
                 if (ShipPlacementScreen.hasSavedPlacement()) {
                     String name = (currentOpponentName == null || currentOpponentName.trim().isEmpty())
-                        ? "Opponent"
-                        : currentOpponentName.trim();
+                            ? "Opponent"
+                            : currentOpponentName.trim();
                     game.setScreenWithTransition(new MultiplayerShipBattleScreen(game, name, yourTurn));
                 } else {
                     // No placement yet - open placement screen so user can arrange ships
@@ -750,6 +810,7 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
 
         String room = getEnteredCode();
         lastJoinRoom = room;
+        saveFriendCode();
 
         // Reset friend lobby state
         joinedRoomCode = room;
@@ -789,6 +850,7 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
     private void inputDigit(char d) {
         if (d < '0' || d > '9') return;
         digits[cursor] = d;
+        saveFriendCode();
 
         int i = Math.min(cursor + 1, CODE_LEN - 1);
         while (i < CODE_LEN && digits[i] != '\0') i++;
@@ -802,6 +864,7 @@ public class PlayWithFriendScreen implements Screen, InputProcessor {
             if (i >= 0) cursor = i;
         }
         digits[cursor] = '\0';
+        saveFriendCode();
     }
 
     private boolean hitBoxes(float x, float y) {

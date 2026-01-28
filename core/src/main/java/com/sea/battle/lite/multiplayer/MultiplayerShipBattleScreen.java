@@ -27,6 +27,7 @@ import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
 import com.sea.battle.lite.MainGame;
+import com.sea.battle.lite.MainMenuScreen;
 import com.sea.battle.lite.battleScreen.GameStatistics;
 import com.sea.battle.lite.battleScreen.Game_match;
 import com.sea.battle.lite.playing_field.CELL_TYPE;
@@ -485,13 +486,29 @@ public class MultiplayerShipBattleScreen implements Screen {
             : I18n.t("common.mute"));
     }
 
+    private boolean isRu() {
+        String lang = I18n.lang();
+        return lang != null && lang.toLowerCase().startsWith("ru");
+    }
+
+    private String getOpponentTurnText() {
+        String name = opponentName;
+        if (name == null || name.trim().isEmpty()) name = NetworkManager.getOpponentName();
+        if (name == null || name.trim().isEmpty()) return I18n.t("battle.turn.opponent");
+        name = name.trim();
+        if (isRu()) return "Ходит " + name;
+        // English
+        return name + "'s turn";
+    }
+
+
     private void updateTurnLabel() {
         if (turnLabel == null) return;
 
         if (!gameFinished) {
             if (!myTurn) {
                 turnLabel.setColor(Color.ORANGE);
-                turnLabel.setText(I18n.t("battle.turn.opponent"));
+                turnLabel.setText(getOpponentTurnText());
             } else {
                 turnLabel.setColor(Color.CYAN);
                 turnLabel.setText(I18n.t("battle.turn.you"));
@@ -824,27 +841,28 @@ public class MultiplayerShipBattleScreen implements Screen {
     }
 
     private void returnToMenu() {
-        // В multiplayer после боя/выхода из боя возвращаемся в комнату (экран расстановки),
-        // чтобы можно было сыграть снова с тем же соперником.
-        returnToRoom(true);
+        SoundManager.playButtonClick();
+        goBackToRoom();
     }
 
-    private void returnToRoom(boolean playSound) {
-        if (playSound) {
-            SoundManager.playButtonClick();
-        }
-
-        // ВАЖНО: не посылаем LEAVE — остаёмся в той же комнате.
+    private void goBackToRoom() {
+        // Stay paired in the same room; do NOT send LEAVE here.
         hide();
 
-        String room = NetworkManager.getCurrentRoomCode();
-        String opp = NetworkManager.getOpponentName();
-        if (opp == null || opp.trim().isEmpty()) opp = opponentName;
+        String name = opponentName;
+        if (name == null || name.trim().isEmpty()) name = NetworkManager.getOpponentName();
+        if (name == null) name = "";
+        name = name.trim();
 
+        String room = NetworkManager.getCurrentRoomCode();
+        if (room == null) room = "";
+        room = room.trim();
+
+        // Go back to ship placement to allow replay with the same opponent.
         try {
-            game.setScreenWithTransition(new MultiplayerShipPlacementScreen(game, room, opp, 60));
+            game.setScreenWithTransition(new MultiplayerShipPlacementScreen(game, room, name, 60));
         } catch (Throwable ignored) {
-            game.setScreen(new MultiplayerShipPlacementScreen(game, room, opp, 60));
+            game.setScreen(new MultiplayerShipPlacementScreen(game, room, name, 60));
         }
     }
 
@@ -968,10 +986,21 @@ public class MultiplayerShipBattleScreen implements Screen {
 
 
     // Called when user taps/clicks after game finished and statistics can be closed.
+
+    // Called when user taps/clicks after game finished and statistics can be closed.
     private void handleContinueClick() {
-        // После завершения сетевой игры возвращаемся в "комнату" (расстановка),
-        // чтобы продолжить с тем же игроком (реванш/новая партия).
-        returnToRoom(false);
+        // After the battle, return to the same room/placement screen to replay with the same opponent.
+        try {
+            goBackToRoom();
+        } catch (Throwable ignored) {
+            // Ultimate fallback
+            try {
+                game.setScreen(new MainMenuScreen(game));
+            } catch (Throwable ignored2) {
+                // no-op
+            }
+        }
     }
 
 }
+

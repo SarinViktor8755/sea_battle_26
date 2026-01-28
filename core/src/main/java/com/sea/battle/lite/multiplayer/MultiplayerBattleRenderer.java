@@ -1,12 +1,10 @@
 package com.sea.battle.lite.multiplayer;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
-import com.badlogic.gdx.math.Interpolation;
 
 import com.sea.battle.lite.service.AssetManager;
 import com.sea.battle.lite.MainGame;
@@ -480,33 +478,11 @@ public class MultiplayerBattleRenderer {
     }
 
     private void drawVictoryAnimations(SpriteBatch batch) {
-        int pause = battleScreen.getPause();
-        if (pause > 0) {
-            battleScreen.decrementPause();
-
-            float progress = 1f - (pause / 120f);
-            float alpha = Interpolation.circleOut.apply(progress);
-            batch.setColor(1, 1, 1, alpha);
-            int deathSize = cellSize * 3;
-
-            // УБРАНО: использование текстуры DEATH
-            // Используем FIRE_PARTICLE как альтернативу
-
-            Texture victoryTexture = assetManager.getTexture(AssetManager.FIRE_PARTICLE);
-            if (victoryTexture != null && battleScreen.getGameMatch().getOpponentField().isFailure()) {
-                int x = opponentFieldStartX + fieldWidth / 2 - deathSize / 2;
-                int y = opponentFieldStartY + fieldHeight / 2 - deathSize / 2;
-                batch.draw(victoryTexture, x, y, deathSize, deathSize);
-            }
-
-            if (victoryTexture != null && battleScreen.getGameMatch().getPlayerField().isFailure()) {
-                int x = playerFieldStartX + fieldWidth / 2 - deathSize / 2;
-                int y = playerFieldStartY + fieldHeight / 2 - deathSize / 2;
-                batch.draw(victoryTexture, x, y, deathSize, deathSize);
-            }
-
-            batch.setColor(Color.WHITE);
-        }
+int pause = battleScreen.getPause();
+if (pause > 0) {
+    battleScreen.decrementPause();
+    // Multiplayer: no death.png / skull animation. Just consume pause.
+}
     }
 
     private void drawGameOverScreen(SpriteBatch batch, String resultMessage, boolean showContinuePrompt) {
@@ -570,3 +546,4 @@ public class MultiplayerBattleRenderer {
         }
     }
 }
+
