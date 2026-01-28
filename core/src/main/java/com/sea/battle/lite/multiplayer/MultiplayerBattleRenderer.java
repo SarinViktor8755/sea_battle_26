@@ -1,6 +1,7 @@
 package com.sea.battle.lite.multiplayer;
 
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
@@ -488,16 +489,20 @@ public class MultiplayerBattleRenderer {
             batch.setColor(1, 1, 1, alpha);
             int deathSize = cellSize * 3;
 
-            if (battleScreen.getGameMatch().getOpponentField().isFailure()) {
+            // УБРАНО: использование текстуры DEATH
+            // Используем FIRE_PARTICLE как альтернативу
+
+            Texture victoryTexture = assetManager.getTexture(AssetManager.FIRE_PARTICLE);
+            if (victoryTexture != null && battleScreen.getGameMatch().getOpponentField().isFailure()) {
                 int x = opponentFieldStartX + fieldWidth / 2 - deathSize / 2;
                 int y = opponentFieldStartY + fieldHeight / 2 - deathSize / 2;
-                batch.draw(assetManager.getTexture(AssetManager.DEATH), x, y, deathSize, deathSize);
+                batch.draw(victoryTexture, x, y, deathSize, deathSize);
             }
 
-            if (battleScreen.getGameMatch().getPlayerField().isFailure()) {
+            if (victoryTexture != null && battleScreen.getGameMatch().getPlayerField().isFailure()) {
                 int x = playerFieldStartX + fieldWidth / 2 - deathSize / 2;
                 int y = playerFieldStartY + fieldHeight / 2 - deathSize / 2;
-                batch.draw(assetManager.getTexture(AssetManager.DEATH), x, y, deathSize, deathSize);
+                batch.draw(victoryTexture, x, y, deathSize, deathSize);
             }
 
             batch.setColor(Color.WHITE);
@@ -565,4 +570,3 @@ public class MultiplayerBattleRenderer {
         }
     }
 }
- 

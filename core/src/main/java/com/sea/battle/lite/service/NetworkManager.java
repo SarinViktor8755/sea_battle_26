@@ -194,6 +194,18 @@ public final class NetworkManager {
                 if (onGameOver != null) onGameOver.onGameOver(youWin, opponentName);
                 break;
             }
+            case 802: { // opponent disconnected: 802|b64OppName
+                String opp = (p.length >= 2) ? unb64(p[1].trim()) : "";
+                if (!opp.isEmpty()) opponentName = opp;
+
+                // Treat as disconnect from match: return to MultiplayerScreen from placement/battle
+                if (onDisconnected != null) onDisconnected.onDisconnected("opponent_left");
+                break;
+            }
+            case 303: { // legacy text reason: 303|opponent_left
+                if (onDisconnected != null) onDisconnected.onDisconnected("opponent_left");
+                break;
+            }
             case 900: { // server error: 900|error_code
                 // Keep lastStatusMessage; UI screens decide what to do.
                 break;
