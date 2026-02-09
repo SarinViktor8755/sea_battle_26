@@ -7,6 +7,13 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Interpolation;
 
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.graphics.glutils.FrameBuffer;
+import com.badlogic.gdx.math.Matrix4;
+
 import com.sea.battle.lite.service.AssetManager;
 import com.sea.battle.lite.MainGame;
 import com.sea.battle.lite.playing_field.CELL_TYPE;
@@ -16,6 +23,7 @@ import com.sea.battle.lite.service.I18n;
 
 public class BattleRenderer {
 
+   // private static int fbo = 0;
     private final BattleScreen battleScreen;
     private final MainGame game;
     private final AssetManager assetManager;
@@ -37,6 +45,23 @@ public class BattleRenderer {
 
     private int[][] cellPositionsCacheX = new int[10][10];
     private int[][] cellPositionsCacheY = new int[10][10];
+
+// === Field FBO cache (avoid redrawing 10x10 cells every frame) ===
+private FrameBuffer playerFieldFbo;
+private FrameBuffer opponentFieldFbo;
+private TextureRegion playerFieldRegion;
+private TextureRegion opponentFieldRegion;
+
+private int playerFboW = -1, playerFboH = -1;
+private int opponentFboW = -1, opponentFboH = -1;
+
+private long playerFieldSignature = Long.MIN_VALUE;
+private long opponentFieldSignature = Long.MIN_VALUE;
+
+private boolean playerFboDirty = true;
+private boolean opponentFboDirty = true;
+
+private final Matrix4 fboProjection = new Matrix4();
 
     private static final int VIRTUAL_WIDTH = 480;
     private static final int VIRTUAL_HEIGHT = 1000;
@@ -78,6 +103,8 @@ public class BattleRenderer {
                 cellPositionsCacheY[row][col] = opponentFieldStartY + (9 - row) * cellSize;
             }
         }
+
+        invalidateFieldFboCache();
     }
 
     public void renderWorld(SpriteBatch batch,
@@ -166,23 +193,82 @@ public class BattleRenderer {
     private void drawField(SpriteBatch batch, Field field, int startX, int startY, boolean isPlayerField) {
         // IMPORTANT: background strictly around the grid only (no extra area above => no "black bar" behind labels)
         int pad = Math.max(3, cellSize / 20);
-        batch.setColor(0.05f, 0.05f, 0.15f, 0.9f);
-        batch.draw(assetManager.getTexture(AssetManager.OPEN_FREE),
-            startX - pad,
-            startY - pad,
-            fieldWidth + pad * 2,
-            fieldHeight + pad * 2);
-        batch.setColor(Color.WHITE);
+        int fboW = fieldWidth + pad * 2;
+        int fboH = fieldHeight + pad * 2;
 
-        for (int row = 0; row < 10; row++) {
-            for (int col = 0; col < 10; col++) {
-                Cell cell = field.getCellmatrix(row, col);
-                int x = startX + col * cellSize;
-                int y = startY + (9 - row) * cellSize;
-                drawCell(batch, cell, x, y, isPlayerField);
+        if (fboW <= 0 || fboH <= 0) {
+            // fallback (should not happen, but keep safe)
+            batch.setColor(0.05f, 0.05f, 0.15f, 0.9f);
+            batch.draw(assetManager.getTexture(AssetManager.OPEN_FREE),
+                startX - pad,
+                startY - pad,
+                fieldWidth + pad * 2,
+                fieldHeight + pad * 2);
+            batch.setColor(Color.WHITE);
+
+            for (int row = 0; row < 10; row++) {
+                for (int col = 0; col < 10; col++) {
+                    Cell cell = field.getCellmatrix(row, col);
+                    int x = startX + col * cellSize;
+                    int y = startY + (9 - row) * cellSize;
+                    drawCell(batch, cell, x, y, isPlayerField);
+                }
+            }
+            return;
+        }
+
+        ensureFieldFbo(isPlayerField, fboW, fboH);
+
+        long signature = computeFieldSignature(field);
+
+        boolean dirty = isPlayerField ? playerFboDirty : opponentFboDirty;
+        long lastSig = isPlayerField ? playerFieldSignature : opponentFieldSignature;
+
+        if (dirty || signature != lastSig) {
+            // Re-render field into FBO only when it changed (killed / wounded / marked / shot)
+            batch.end();
+            renderFieldToFbo(batch, field, isPlayerField, pad, fboW, fboH);
+           // fbo++;
+            System.out.println("FBO " );
+
+            // restore screen projection and continue normal rendering
+            batch.setProjectionMatrix(battleScreen.getViewport().getCamera().combined);
+            batch.begin();
+
+            if (isPlayerField) {
+                playerFboDirty = false;
+                playerFieldSignature = signature;
+            } else {
+                opponentFboDirty = false;
+                opponentFieldSignature = signature;
+            }
+        }
+
+        TextureRegion region = isPlayerField ? playerFieldRegion : opponentFieldRegion;
+        if (region != null) {
+            batch.setColor(Color.WHITE);
+            batch.draw(region, startX - pad, startY - pad, fboW, fboH);
+        } else {
+            // ultra-safe fallback
+            batch.setColor(0.05f, 0.05f, 0.15f, 0.9f);
+            batch.draw(assetManager.getTexture(AssetManager.OPEN_FREE),
+                startX - pad,
+                startY - pad,
+                fieldWidth + pad * 2,
+                fieldHeight + pad * 2);
+            batch.setColor(Color.WHITE);
+
+            for (int row = 0; row < 10; row++) {
+                for (int col = 0; col < 10; col++) {
+                    Cell cell = field.getCellmatrix(row, col);
+                    int x = startX + col * cellSize;
+                    int y = startY + (9 - row) * cellSize;
+                    drawCell(batch, cell, x, y, isPlayerField);
+                }
             }
         }
     }
+
 
 
     private void drawStatisticsScreen(SpriteBatch batch, GameStatistics stats, boolean playerWon) {
@@ -551,8 +637,10 @@ public class BattleRenderer {
     }
 
     public void dispose() {
+        disposeFieldFbos();
         if (shapeRenderer != null) shapeRenderer.dispose();
     }
+
 
     /**
      * Helper: avoid NPE if texture missing.
@@ -563,5 +651,108 @@ public class BattleRenderer {
             if (tex != null) batch.draw(tex, x, y, w, h);
         }
     }
+
+
+private void invalidateFieldFboCache() {
+    playerFboDirty = true;
+    opponentFboDirty = true;
 }
- 
+
+private void disposeFieldFbos() {
+    if (playerFieldFbo != null) {
+        playerFieldFbo.dispose();
+        playerFieldFbo = null;
+    }
+    if (opponentFieldFbo != null) {
+        opponentFieldFbo.dispose();
+        opponentFieldFbo = null;
+    }
+    playerFieldRegion = null;
+    opponentFieldRegion = null;
+    playerFboW = playerFboH = -1;
+    opponentFboW = opponentFboH = -1;
+    playerFieldSignature = Long.MIN_VALUE;
+    opponentFieldSignature = Long.MIN_VALUE;
+    playerFboDirty = true;
+    opponentFboDirty = true;
+}
+
+private void ensureFieldFbo(boolean isPlayerField, int w, int h) {
+    if (isPlayerField) {
+        if (playerFieldFbo == null || playerFboW != w || playerFboH != h) {
+            if (playerFieldFbo != null) playerFieldFbo.dispose();
+            playerFieldFbo = new FrameBuffer(Pixmap.Format.RGBA8888, w, h, false);
+            playerFboW = w;
+            playerFboH = h;
+            playerFieldRegion = new TextureRegion(playerFieldFbo.getColorBufferTexture());
+            playerFieldRegion.flip(false, true);
+            playerFboDirty = true;
+            playerFieldSignature = Long.MIN_VALUE;
+        }
+    } else {
+        if (opponentFieldFbo == null || opponentFboW != w || opponentFboH != h) {
+            if (opponentFieldFbo != null) opponentFieldFbo.dispose();
+            opponentFieldFbo = new FrameBuffer(Pixmap.Format.RGBA8888, w, h, false);
+            opponentFboW = w;
+            opponentFboH = h;
+            opponentFieldRegion = new TextureRegion(opponentFieldFbo.getColorBufferTexture());
+            opponentFieldRegion.flip(false, true);
+            opponentFboDirty = true;
+            opponentFieldSignature = Long.MIN_VALUE;
+        }
+    }
+}
+
+private long computeFieldSignature(Field field) {
+    // FNV-1a (fast enough and stable)
+    long hash = 1469598103934665603L;
+    for (int row = 0; row < 10; row++) {
+        for (int col = 0; col < 10; col++) {
+            // tip encodes: killed / wounded / marked / shot / hidden
+            hash ^= (field.getCellmatrix(row, col).getTip() & 0xFF);
+            hash *= 1099511628211L;
+        }
+    }
+    return hash;
+}
+
+private void renderFieldToFbo(SpriteBatch batch, Field field, boolean isPlayerField, int pad, int fboW, int fboH) {
+    FrameBuffer fbo = isPlayerField ? playerFieldFbo : opponentFieldFbo;
+    if (fbo == null) return;
+
+    fbo.begin();
+    Gdx.gl.glClearColor(0f, 0f, 0f, 0f);
+    Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+
+    fboProjection.setToOrtho2D(0, 0, fboW, fboH);
+    batch.setProjectionMatrix(fboProjection);
+
+    batch.begin();
+
+    // background around the grid (cached too)
+    batch.setColor(0.05f, 0.05f, 0.15f, 0.9f);
+    batch.draw(assetManager.getTexture(AssetManager.OPEN_FREE), 0, 0, fboW, fboH);
+    batch.setColor(Color.WHITE);
+
+    // grid cells
+    for (int row = 0; row < 10; row++) {
+        for (int col = 0; col < 10; col++) {
+            Cell cell = field.getCellmatrix(row, col);
+            int x = pad + col * cellSize;
+            int y = pad + (9 - row) * cellSize;
+            drawCell(batch, cell, x, y, isPlayerField);
+        }
+    }
+
+    batch.setColor(Color.WHITE);
+    batch.end();
+    fbo.end();
+
+    // 🔥 ВОТ ЭТО КЛЮЧЕВО
+    battleScreen.getViewport().apply();
+    battleScreen.getViewport().getCamera().update();
+    batch.setProjectionMatrix(battleScreen.getViewport().getCamera().combined);
+    System.out.println("FBO_NEW ");
+}
+}
+
