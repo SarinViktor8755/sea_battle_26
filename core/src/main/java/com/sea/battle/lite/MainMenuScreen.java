@@ -22,6 +22,7 @@ import com.sea.battle.lite.multiplayer.MultiplayerScreen;
 import com.sea.battle.lite.service.AshParticleSystem;
 import com.sea.battle.lite.service.AssetManager;
 import com.sea.battle.lite.service.I18n;
+import com.sea.battle.lite.service.PreferencesManager;
 import com.sea.battle.lite.service.RendererPool;
 import com.sea.battle.lite.service.SimpleButton;
 import com.sea.battle.lite.service.SoundManager;
@@ -515,6 +516,10 @@ public class MainMenuScreen implements Screen, InputProcessor {
 
     @Override
     public boolean mouseMoved(int screenX, int screenY) {
+
+
+       // PreferencesManager.logCurrentSessionInfo();
+
         if (Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.Desktop) {
             Vector3 v = getTouchInVirtualCoords(screenX, screenY);
             boolean wasSP = singlePlayerButton.isHovered;

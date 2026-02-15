@@ -1,5 +1,7 @@
 package com.sea.battle.lite.multiplayer;
 
+
+import com.sea.battle.lite.service.PreferencesManager;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.Screen;
@@ -27,7 +29,7 @@ import com.sea.battle.lite.service.I18n;
 import com.sea.battle.lite.service.NetCmd;
 import com.sea.battle.lite.service.NetDebug;
 import com.sea.battle.lite.service.NetworkManager;
-import com.sea.battle.lite.service.PreferencesManager;
+
 import com.sea.battle.lite.service.RendererPool;
 import com.sea.battle.lite.service.SimpleButton;
 import com.sea.battle.lite.service.SoundManager;
@@ -208,6 +210,8 @@ public class MultiplayerScreen implements Screen, InputProcessor {
     // Source of truth for defaults
 // Единственный источник адреса сервера (НЕ дублировать в других классах)
     //public static volatile String SERVER_HOST =\ "194.87.102.229";
+    //public static volatile String SERVER_HOST = "172.0.0.1";
+   // public static volatile String SERVER_HOST = "192.168.0.5";
     public static volatile String SERVER_HOST = "192.168.250.88";
     public static volatile int SERVER_PORT = 442;
 
@@ -271,7 +275,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         this.currentPlayerName = PreferencesManager.getPlayerName();
         if (this.currentPlayerName == null || this.currentPlayerName.trim().isEmpty()) {
             this.currentPlayerName = "Player" + (int)(Math.random() * 1000);
-            PreferencesManager.savePlayerName(this.currentPlayerName);
+            PreferencesManager.setPlayerName(this.currentPlayerName);
         }
         this.playerToken = generatePlayerToken();
         this.nameSentToServer = false;
@@ -298,7 +302,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
         this.currentPlayerName = PreferencesManager.getPlayerName();
         if (this.currentPlayerName == null || this.currentPlayerName.trim().isEmpty()) {
             this.currentPlayerName = "Player" + (int)(Math.random() * 1000);
-            PreferencesManager.savePlayerName(this.currentPlayerName);
+            PreferencesManager.setPlayerName(this.currentPlayerName);
         }
         this.playerToken = generatePlayerToken();
 
@@ -453,7 +457,7 @@ public class MultiplayerScreen implements Screen, InputProcessor {
 
         if (!newName.equals(currentPlayerName)) {
             currentPlayerName = newName;
-            PreferencesManager.savePlayerName(currentPlayerName);
+            PreferencesManager.setPlayerName(this.currentPlayerName);
             nameSentToServer = false;
         }
 
