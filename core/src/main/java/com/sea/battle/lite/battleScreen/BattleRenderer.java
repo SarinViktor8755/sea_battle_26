@@ -229,7 +229,7 @@ private final Matrix4 fboProjection = new Matrix4();
             batch.end();
             renderFieldToFbo(batch, field, isPlayerField, pad, fboW, fboH);
            // fbo++;
-            System.out.println("FBO " );
+            System.out.println("FBO Create" );
 
             // restore screen projection and continue normal rendering
             batch.setProjectionMatrix(battleScreen.getViewport().getCamera().combined);

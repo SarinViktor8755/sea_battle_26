@@ -12,9 +12,11 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Interpolation;
 import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.scenes.scene2d.Actor;
@@ -48,6 +50,8 @@ import java.util.Comparator;
 
 public class ShipPlacementScreen implements Screen {
 
+   // private static int iFBO = 0;
+
     private static final boolean DEBUG_UI = false;
 
     // IMPORTANT: keep accessible for subclasses if needed
@@ -73,7 +77,6 @@ public class ShipPlacementScreen implements Screen {
     private Label statusLabel;
     private Label errorLabel;
     private Label instructionsLabel;
-
 
     // NEW: multiplayer readiness indicator (shown in multiplayer)
     protected Label opponentReadyLabel;
@@ -126,8 +129,17 @@ public class ShipPlacementScreen implements Screen {
     private static final Color FIELD_BG_COLOR = new Color(0.05f, 0.05f, 0.15f, 0.9f);
     private static final Color GRID_COLOR = new Color(0.4f, 0.4f, 0.6f, 1f);
 
-    // language tracking (so we don’t rewrite UI every frame)
+    // language tracking (so we don't rewrite UI every frame)
     private String lastLang = null;
+
+    // === FBO cache ===
+    private FrameBuffer fieldFbo;
+    private TextureRegion fieldRegion;
+    private int fboW = -1, fboH = -1;
+    private long fieldSignature = Long.MIN_VALUE;
+    private boolean fboDirty = true;
+    private final Matrix4 fboProjection = new Matrix4();
+    private static final int FBO_PADDING = 10; // отступ вокруг поля
 
     public ShipPlacementScreen(MainGame game) {
         this(game, true);
@@ -189,6 +201,7 @@ public class ShipPlacementScreen implements Screen {
     public static void clearSavedPlacement() {
         lastPlacement = null;
     }
+
     protected void saveCurrentPlacement() {
         lastPlacement = new ArrayList<>();
         for (Ship ship : placedShips) {
@@ -217,6 +230,7 @@ public class ShipPlacementScreen implements Screen {
         updateFieldFromShips();
         statusMessage = I18n.t("placement.status.restored");
         checkPlacementValidity();
+        markFieldDirty(); // Помечаем что поле изменилось
     }
 
     // =========================
@@ -280,6 +294,7 @@ public class ShipPlacementScreen implements Screen {
         statusMessage = I18n.t("placement.status.auto_done");
         checkPlacementValidity();
         saveCurrentPlacement();
+        markFieldDirty(); // Помечаем что поле изменилось
     }
 
     private void updateShipsFromField() {
@@ -346,6 +361,8 @@ public class ShipPlacementScreen implements Screen {
             placementError = I18n.t("placement.error.internal");
             allShipsPlaced = false;
         }
+
+        markFieldDirty(); // Помечаем что поле изменилось
     }
 
     // =========================
@@ -548,7 +565,6 @@ public class ShipPlacementScreen implements Screen {
 
         bottom.add(statusLabel).height(30).padBottom(2).row();
         bottom.add(errorLabel).height(22).padBottom(6).row();
-
 
         // NEW: opponent readiness (blank for single player)
         opponentReadyLabel = new Label("", skin, "normal");
@@ -796,13 +812,13 @@ public class ShipPlacementScreen implements Screen {
             if (previewValid && previewX >= 0 && previewY >= 0) {
                 selectedShip.x = (byte) previewX;
                 selectedShip.y = (byte) previewY;
-                updateFieldFromShips();
+                updateFieldFromShips(); // ← Здесь помечается fieldDirty
                 statusMessage = I18n.t("placement.status.ship_moved");
             } else {
                 selectedShip.x = (byte) originalShipX;
                 selectedShip.y = (byte) originalShipY;
                 selectedShip.orientation_horizontal = originalShipOrientation;
-                updateFieldFromShips();
+                updateFieldFromShips(); // ← Здесь помечается fieldDirty
                 statusMessage = I18n.t("placement.status.cannot_place");
             }
         }
@@ -820,7 +836,7 @@ public class ShipPlacementScreen implements Screen {
             selectedShip.x = (byte) originalShipX;
             selectedShip.y = (byte) originalShipY;
             selectedShip.orientation_horizontal = originalShipOrientation;
-            updateFieldFromShips();
+            updateFieldFromShips(); // ← Здесь помечается fieldDirty
         }
         selectedShip = null;
         isDragging = false;
@@ -856,6 +872,7 @@ public class ShipPlacementScreen implements Screen {
         }
 
         previewValid = canPlaceShipStrict(selectedShip, previewX, previewY, selectedShip.orientation_horizontal);
+        // НЕ вызываем markFieldDirty() здесь!
     }
 
     private void rotateShipSmart(Ship ship) {
@@ -869,7 +886,7 @@ public class ShipPlacementScreen implements Screen {
 
         if (canPlaceShipStrict(ship, oldX, oldY, newOrient)) {
             ship.orientation_horizontal = newOrient;
-            updateFieldFromShips();
+            updateFieldFromShips(); // ← Здесь помечается fieldDirty
             statusMessage = I18n.t("placement.status.ship_rotated");
             return;
         }
@@ -897,7 +914,7 @@ public class ShipPlacementScreen implements Screen {
             ship.x = (byte) best[0];
             ship.y = (byte) best[1];
 
-            updateFieldFromShips();
+            updateFieldFromShips(); // ← Здесь помечается fieldDirty
             statusMessage = I18n.t("placement.status.ship_rotated");
             return;
         }
@@ -905,9 +922,10 @@ public class ShipPlacementScreen implements Screen {
         ship.orientation_horizontal = oldOrient;
         ship.x = (byte) oldX;
         ship.y = (byte) oldY;
-        updateFieldFromShips();
+        updateFieldFromShips(); // ← Здесь помечается fieldDirty
         statusMessage = I18n.t("placement.status.cannot_rotate_blocked");
     }
+
     private void startBattle() {
         checkPlacementValidity();
 
@@ -932,6 +950,143 @@ public class ShipPlacementScreen implements Screen {
     }
 
     // =========================
+    // FBO Methods
+    // =========================
+    private void ensureFieldFbo() {
+        int pad = FBO_PADDING;
+        int w = fieldWidth + pad * 2;
+        int h = fieldHeight + pad * 2;
+
+        if (w <= 0 || h <= 0) return;
+
+        // СОЗДАНИЕ FBO: только если его нет или изменились размеры
+        if (fieldFbo == null || fboW != w || fboH != h) {
+            if (fieldFbo != null) fieldFbo.dispose();
+            fieldFbo = new FrameBuffer(Pixmap.Format.RGBA8888, w, h, false);
+            fboW = w;
+            fboH = h;
+            fieldRegion = new TextureRegion(fieldFbo.getColorBufferTexture());
+            fieldRegion.flip(false, true);
+            fboDirty = true;
+            fieldSignature = Long.MIN_VALUE;
+            System.out.println("FBO created: " + w + "x" + h);
+        }
+    }
+
+    /**
+     * Вычисляем сигнатуру ТОЛЬКО для статического поля (без учета перетаскиваемого корабля)
+     */
+    private long computeStaticFieldSignature() {
+        long hash = 1469598103934665603L;
+
+        for (Ship ship : placedShips) {
+            // Пропускаем перетаскиваемый корабль при вычислении сигнатуры статического поля
+            if (isDragging && ship == selectedShip) continue;
+
+            hash ^= (ship.x & 0xFF);
+            hash *= 1099511628211L;
+            hash ^= (ship.y & 0xFF);
+            hash *= 1099511628211L;
+            hash ^= (ship.size & 0xFF);
+            hash *= 1099511628211L;
+            hash ^= (ship.orientation_horizontal ? 1 : 0);
+            hash *= 1099511628211L;
+        }
+
+        return hash;
+    }
+
+    private void renderFieldToFbo() {
+        if (fieldFbo == null) return;
+
+        int pad = FBO_PADDING;
+
+       // iFBO++;
+        //System.out.println("FBO: " + iFBO);
+        fieldFbo.begin();
+        Gdx.gl.glClearColor(0f, 0f, 0f, 0f);
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+
+        fboProjection.setToOrtho2D(0, 0, fboW, fboH);
+        SpriteBatch batch = game.getBatch();
+        batch.setProjectionMatrix(fboProjection);
+
+        batch.begin();
+
+        // Фон вокруг поля
+        batch.setColor(FIELD_BG_COLOR);
+        batch.draw(openFreeTexture, 0, 0, fboW, fboH);
+
+        // Клетки поля
+        for (int row = 0; row < 10; row++) {
+            for (int col = 0; col < 10; col++) {
+                int x = pad + col * cellSize;
+                int y = pad + (9 - row) * cellSize;
+
+                // Фон клетки
+                batch.setColor(0.05f, 0.05f, 0.15f, 1);
+                batch.draw(openFreeTexture, x, y, cellSize, cellSize);
+
+                int padding = cellSize / 15;
+                int innerSize = cellSize - padding * 2;
+
+                batch.setColor(0.9f, 0.9f, 0.95f, 1);
+                batch.draw(openFreeTexture, x + padding, y + padding, innerSize, innerSize);
+
+                batch.setColor(0.7f, 0.8f, 0.95f, 0.3f);
+                batch.draw(openFreeTexture, x + padding, y + padding, innerSize, innerSize);
+            }
+        }
+
+        // Рисуем ВСЕ корабли (включая перетаскиваемый, но в его исходной позиции)
+        for (Ship ship : placedShips) {
+            drawShipToFbo(batch, ship, pad, 0.3f, 0.6f, 0.3f, 0.90f);
+        }
+
+        batch.setColor(Color.WHITE);
+        batch.end();
+
+        fieldFbo.end();
+
+        // Восстанавливаем проекцию для основного рендера
+        viewport.apply();
+        game.getCamera().update();
+        batch.setProjectionMatrix(game.getCamera().combined);
+
+        fboDirty = false;
+        System.out.println("FBO re-rendered");
+    }
+
+    // Вспомогательный метод для отрисовки корабля в FBO
+    private void drawShipToFbo(SpriteBatch batch, Ship ship, int pad, float r, float g, float b, float a) {
+        int baseX = pad + ship.y * cellSize;
+        int baseY = pad + (9 - ship.x) * cellSize;
+
+        batch.setColor(r, g, b, a);
+
+        for (int i = 0; i < ship.size; i++) {
+            int cellX, cellY;
+            if (ship.orientation_horizontal) {
+                cellX = baseX + i * cellSize;
+                cellY = baseY;
+            } else {
+                cellX = baseX;
+                cellY = baseY - i * cellSize;
+            }
+
+            int padding = cellSize / 15;
+            int innerSize = cellSize - padding * 2;
+
+            batch.draw(shipCellTexture, cellX + padding, cellY + padding, innerSize, innerSize);
+        }
+    }
+
+    private void markFieldDirty() {
+        fboDirty = true;
+        System.out.println("Field marked dirty");
+    }
+
+    // =========================
     // Screen lifecycle
     // =========================
     @Override
@@ -947,6 +1102,8 @@ public class ShipPlacementScreen implements Screen {
         // refresh UI texts once on show
         updateLocalizedTexts();
         lastLang = I18n.lang();
+
+        markFieldDirty(); // При показе экрана поле точно нужно перерисовать
     }
 
     @Override
@@ -998,48 +1155,69 @@ public class ShipPlacementScreen implements Screen {
     }
 
     private void drawGridAndShips() {
+        int pad = FBO_PADDING;
+        ensureFieldFbo(); // Проверяем/создаем FBO если нужно
+
+        // Вычисляем сигнатуру ТОЛЬКО для статических кораблей
+        long currentSig = computeStaticFieldSignature();
+
+        // Перерисовываем FBO только если изменилось статическое поле
+        if (fboDirty || currentSig != fieldSignature) {
+            renderFieldToFbo();
+            fieldSignature = currentSig;
+            fboDirty = false;
+        }
+
         SpriteBatch batch = game.getBatch();
         batch.setProjectionMatrix(game.getCamera().combined);
 
         batch.begin();
 
-        for (int row = 0; row < 10; row++) {
-            for (int col = 0; col < 10; col++) {
-                int x = fieldStartX + col * cellSize;
-                int y = fieldStartY + (9 - row) * cellSize;
+        // Рисуем кэшированное поле из FBO
+        if (fieldRegion != null) {
+            batch.setColor(Color.WHITE);
+            batch.draw(fieldRegion, fieldStartX - pad, fieldStartY - pad, fboW, fboH);
+        }
 
-                batch.setColor(0.05f, 0.05f, 0.15f, 1);
-                batch.draw(openFreeTexture, x, y, cellSize, cellSize);
-
-                int padding = cellSize / 15;
-                int innerSize = cellSize - padding * 2;
-
-                batch.setColor(0.9f, 0.9f, 0.95f, 1);
-                batch.draw(openFreeTexture, x + padding, y + padding, innerSize, innerSize);
-
-                batch.setColor(0.7f, 0.8f, 0.95f, 0.3f);
-                batch.draw(openFreeTexture, x + padding, y + padding, innerSize, innerSize);
-
-                batch.setColor(Color.WHITE);
+        // Если есть перетаскиваемый корабль, рисуем его поверх FBO
+        if (isDragging && selectedShip != null) {
+            // Рисуем "призрак" на превью позиции
+            if (previewX >= 0 && previewY >= 0) {
+                if (previewValid) {
+                    drawShipAtPosition(batch, selectedShip, previewX, previewY, 0.2f, 0.9f, 0.2f, 0.85f);
+                } else {
+                    drawShipAtPosition(batch, selectedShip, previewX, previewY, 0.95f, 0.2f, 0.2f, 0.85f);
+                }
             }
-        }
 
-        for (Ship ship : placedShips) {
-            if (isDragging && ship == selectedShip) continue;
-            drawShip(batch, ship, 0.3f, 0.6f, 0.3f, 0.90f);
-        }
-
-        if (isDragging && selectedShip != null && previewX >= 0 && previewY >= 0) {
-            if (previewValid) {
-                drawShipAtPosition(batch, selectedShip, previewX, previewY, 0.2f, 0.9f, 0.2f, 0.65f);
-            } else {
-                drawShipAtPosition(batch, selectedShip, previewX, previewY, 0.95f, 0.2f, 0.2f, 0.65f);
+            // Затемняем исходную позицию корабля (чтобы показать что он убирается)
+            if (originalShipX >= 0 && originalShipY >= 0) {
+                // Рисуем полупрозрачную маску поверх исходной позиции
+                batch.setColor(1f, 1f, 1f, 0.3f);
+                for (int i = 0; i < selectedShip.size; i++) {
+                    int cellX, cellY;
+                    if (selectedShip.orientation_horizontal) {
+                        cellX = fieldStartX + (originalShipY + i) * cellSize;
+                        cellY = fieldStartY + (9 - originalShipX) * cellSize;
+                    } else {
+                        cellX = fieldStartX + originalShipY * cellSize;
+                        cellY = fieldStartY + (9 - (originalShipX + i)) * cellSize;
+                    }
+                    int padding = cellSize / 15;
+                    int innerSize = cellSize - padding * 2;
+                    batch.draw(openFreeTexture, cellX + padding, cellY + padding, innerSize, innerSize);
+                }
             }
         }
 
         batch.setColor(Color.WHITE);
         batch.end();
 
+        // Рисуем сетку поверх всего (она не кэшируется в FBO)
+        drawGridOnly();
+    }
+
+    private void drawGridOnly() {
         shapeRenderer.setProjectionMatrix(game.getCamera().combined);
         shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
         shapeRenderer.setColor(GRID_COLOR);
@@ -1053,30 +1231,6 @@ public class ShipPlacementScreen implements Screen {
         }
 
         shapeRenderer.end();
-    }
-
-    private void drawShip(SpriteBatch batch, Ship ship, float r, float g, float b, float a) {
-        int baseX = fieldStartX + ship.y * cellSize;
-        int baseY = fieldStartY + (9 - ship.x) * cellSize;
-
-        batch.setColor(r, g, b, a);
-
-        for (int i = 0; i < ship.size; i++) {
-            int cellX, cellY;
-            if (ship.orientation_horizontal) {
-                cellX = baseX + i * cellSize;
-                cellY = baseY;
-            } else {
-                cellX = baseX;
-                cellY = baseY - i * cellSize;
-            }
-
-            int padding = cellSize / 15;
-            int innerSize = cellSize - padding * 2;
-
-            batch.draw(shipCellTexture, cellX + padding, cellY + padding, innerSize, innerSize);
-        }
-        batch.setColor(Color.WHITE);
     }
 
     private void drawShipAtPosition(SpriteBatch batch, Ship ship, int gx, int gy, float r, float g, float b, float a) {
@@ -1138,6 +1292,16 @@ public class ShipPlacementScreen implements Screen {
         if (fieldSlot != null) fieldSlot.setSize(fieldWidth, fieldHeight);
 
         layoutDirty = true;
+
+        // При изменении размера нужно пересоздать FBO
+        if (fieldFbo != null) {
+            fieldFbo.dispose();
+            fieldFbo = null;
+            fboW = -1;
+            fboH = -1;
+            fboDirty = true;
+            System.out.println("FBO disposed due to resize");
+        }
     }
 
     @Override public void pause() {}
@@ -1150,6 +1314,11 @@ public class ShipPlacementScreen implements Screen {
 
     @Override
     public void dispose() {
+        if (fieldFbo != null) {
+            fieldFbo.dispose();
+            fieldFbo = null;
+            System.out.println("FBO disposed");
+        }
         if (stage != null) { stage.dispose(); stage = null; }
 
         // IMPORTANT: Skin will dispose uiWhiteTexture because we added it into skin.
@@ -1201,6 +1370,7 @@ public class ShipPlacementScreen implements Screen {
         saveCurrentPlacement();
         return true;
     }
+
     // =========================
     // Multiplayer helpers (used by MultiplayerShipPlacementScreen)
     // =========================
@@ -1209,4 +1379,3 @@ public class ShipPlacementScreen implements Screen {
     public boolean mpIsAllShipsPlaced() { return allShipsPlaced; }
     public boolean mpIsPlacementValid() { return validPlacement; }
 }
-
