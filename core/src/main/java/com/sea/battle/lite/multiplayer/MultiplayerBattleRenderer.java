@@ -728,4 +728,3 @@ private void renderFieldToFbo(SpriteBatch batch, Field field, boolean isPlayerFi
 }
 }
 
- 
